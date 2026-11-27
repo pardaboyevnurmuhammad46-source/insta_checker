@@ -20,13 +20,14 @@ cd ~/server_loyxa/python_rojects_8/insta_checker
 | `requirements.txt` yoki `Dockerfile` o'zgargach | `make build && make up` |
 | Frontend kodi o'zgargach | `cd frontend && npm run build` (nginx yangi fayllarni darhol oladi) |
 
-`make up` 8 ta xizmatni ishga tushiradi:
+`make up` 9 ta xizmatni ishga tushiradi:
 
 | Xizmat | Vazifasi |
 |---|---|
 | `nginx` | Saytning eshigi (port 8080): frontendni beradi, `/api` so'rovlarini `web` ga uzatadi |
 | `web` | Django API: login, panellar, Instagram OAuth |
-| `worker` | Fon ishlari: Instagram'ga joylash, statistika tekshirish (`stats`, `publish` navbatlari) |
+| `worker` | Fon ishlari: statistika tekshirish va sinxronizatsiya (`stats` navbati, 6 jarayon) |
+| `worker_publish` | Faqat Instagram'ga joylash (`publish` navbati, 3 jarayon): statistika band bo'lsa ham joylash kutmaydi |
 | `worker_media` | Og'ir ishlar: ffmpeg video konvertatsiya, AI (`video`, `ai` navbatlari) |
 | `beat` | Taymer: har 5 daqiqada statistika, har soatda sinxronizatsiya, har kuni 03:00 da token yangilash |
 | `db` | PostgreSQL bazasi |
