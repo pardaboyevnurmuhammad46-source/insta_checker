@@ -194,23 +194,52 @@ class ChunksAndTasksTestCase(TestCase):
         self.assertEqual(self.posts[0].views, 800)
         self.assertTrue(Prize.objects.filter(post=self.posts[0], milestone=500).exists())
 
+    @patch('tracker.tasks.fetch_post_metrics_from_instagram')
     @patch('tracker.tasks.get_instagram_client')
-    def test_phase_c_media_deleted_when_pagination_completed(self, mock_get_client):
-        """C-bosqich: Barcha sahifalar to'liq o'qilganda media topilmasa, post o'chirilgan (deleted) deb belgilanishi."""
+    def test_phase_c_media_deleted_only_after_confirmed_missing(self, mock_get_client, mock_fetch):
+        """Ro'yxatda yo'q + GET /{media_id} not found: faqat ketma-ket DELETE_CONFIRM_ATTEMPTS (3) martadan keyin deleted."""
         mock_client = MagicMock()
         mock_get_client.return_value = mock_client
-
-        # Userning boshqa postlari bor, lekin self.posts[0] ro'yxatda yo'q, pagination tugagan (True):
         mock_client.list_recent_media.return_value = ([
             {'id': 'other_media_999', 'like_count': 10, 'comments_count': 1}
         ], True)
+        mock_fetch.side_effect = InstagramMetricsError(
+            "Media topilmadi", error_type=InstagramErrorType.MEDIA_NOT_FOUND, status_code=404,
+        )
+
+        for attempt in (1, 2):
+            check_users_chunk_task([self.users[0].id])
+            self.posts[0].refresh_from_db()
+            self.assertEqual(self.posts[0].status, 'published', f"{attempt}-urinishda o'chirilgan deb belgilanmasligi kerak")
+            self.assertEqual(self.posts[0].missing_checks, attempt)
+            self.assertIsNone(self.posts[0].deleted_detected_at)
 
         check_users_chunk_task([self.users[0].id])
-
         self.posts[0].refresh_from_db()
         self.assertEqual(self.posts[0].status, 'deleted')
         self.assertIsNotNone(self.posts[0].deleted_detected_at)
         self.assertIn("o'chirilgan", self.posts[0].error)
+        self.assertEqual(mock_fetch.call_count, 3)
+
+    @patch('tracker.tasks.fetch_post_metrics_from_instagram')
+    @patch('tracker.tasks.get_instagram_client')
+    def test_phase_c_missing_from_list_but_exists_is_not_deleted(self, mock_get_client, mock_fetch):
+        """Pagination tugagan, post ro'yxatda yo'q (masalan eski post 2-sahifada), lekin GET /{media_id} topadi: deleted emas."""
+        mock_client = MagicMock()
+        mock_get_client.return_value = mock_client
+        mock_client.list_recent_media.return_value = ([
+            {'id': 'other_media_999', 'like_count': 10, 'comments_count': 1}
+        ], True)
+        self.posts[0].missing_checks = 2
+        self.posts[0].save(update_fields=['missing_checks'])
+        mock_fetch.return_value = {'views': 420, 'likes': 30, 'comments_count': 4}
+
+        check_users_chunk_task([self.users[0].id])
+
+        self.posts[0].refresh_from_db()
+        self.assertEqual(self.posts[0].status, 'published')
+        self.assertEqual(self.posts[0].views, 420)
+        self.assertEqual(self.posts[0].missing_checks, 0)
 
     @patch('tracker.tasks.fetch_post_metrics_from_instagram')
     @patch('tracker.tasks.get_instagram_client')

@@ -390,6 +390,7 @@ class PostMetricsErrorActionTestCase(TestCase):
         # Rate limiter vaqtincha pasaytirilgan holatda
         self.assertTrue(rate_limiter.is_throttled())
 
+    @override_settings(DELETE_CONFIRM_ATTEMPTS=1)
     @patch('tracker.services.requests.get')
     def test_media_not_found_action(self, mock_get):
         """(a) Media o'chirilganda: post status 'deleted' bo'ladi."""

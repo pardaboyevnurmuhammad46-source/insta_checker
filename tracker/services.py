@@ -17,6 +17,7 @@ from .models import InstagramUser, UniqueLink, Post, Prize, DataDeletionRequest,
 from .ai_verifier import process_and_verify_post_ai
 from .rate_limiter import rate_limiter
 from .instagram_errors import (
+    get_redis_client,
     InstagramErrorType,
     classify_instagram_error,
     log_instagram_error,
@@ -115,10 +116,6 @@ REQUIRED_PERMISSIONS = {
 
 def verify_token_permissions(access_token: str) -> tuple[bool, list[str]]:
     return get_instagram_client().verify_token_permissions(access_token)
-
-
-def check_instagram_account_type(access_token: str, ig_user_id: str = 'me') -> str:
-    return get_instagram_client().check_account_type(access_token, ig_user_id)
 
 
 def complete_instagram_oauth(code: str, token: str) -> tuple[InstagramUser, UniqueLink]:
@@ -738,6 +735,25 @@ def fetch_post_metrics_from_instagram(ig_media_id: str, access_token: str, post_
     return get_instagram_client().fetch_post_metrics(ig_media_id, access_token, post_id=post_id)
 
 
+def register_media_missing(post: Post, now=None) -> bool:
+    """
+    Post Instagram'da topilmadi (GET /{media_id} -> not found). Bir martalik xato
+    (vaqtinchalik API nosozligi) tufayli postni noto'g'ri 'deleted' qilmaslik uchun
+    ketma-ket DELETE_CONFIRM_ATTEMPTS marta topilmagandagina True qaytaradi.
+    Aks holda hisoblagichni oshirib, DELETE_RECHECK_MINUTES dan keyin qayta tekshiruvga qo'yadi.
+    """
+    now = now or timezone.now()
+    attempts = max(1, int(getattr(settings, 'DELETE_CONFIRM_ATTEMPTS', 3)))
+    post.missing_checks = (post.missing_checks or 0) + 1
+    if post.missing_checks >= attempts:
+        post.save(update_fields=['missing_checks'])
+        return True
+    post.next_check_at = now + timedelta(minutes=int(getattr(settings, 'DELETE_RECHECK_MINUTES', 10)))
+    post.save(update_fields=['missing_checks', 'next_check_at'])
+    logger.info("Post Instagram'da topilmadi (post_id=%s), urinish %s/%s", post.id, post.missing_checks, attempts)
+    return False
+
+
 def bulk_save_posts_metrics(
         updates: list[dict],
 ) -> dict:
@@ -780,6 +796,7 @@ def bulk_save_posts_metrics(
             post.last_checked_at = now
             post.next_check_at = calculate_next_check(post, now=now)
             post.error = None
+            post.missing_checks = 0
 
             # O'zgarmagan metrika uchun yangi PostStat yaratilmaydi:
             if (post.views != old_views or
@@ -813,7 +830,7 @@ def bulk_save_posts_metrics(
     if posts_to_update:
         Post.objects.bulk_update(
             posts_to_update,
-            fields=['likes', 'comments_count', 'views', 'follows', 'last_checked_at', 'next_check_at', 'error', 'status', 'deleted_detected_at'],
+            fields=['likes', 'comments_count', 'views', 'follows', 'last_checked_at', 'next_check_at', 'error', 'status', 'deleted_detected_at', 'missing_checks'],
             batch_size=500,
         )
 
@@ -907,7 +924,8 @@ def update_post_metrics(post: Post) -> Post:
         post.last_checked_at = timezone.now()
         post.next_check_at = calculate_next_check(post)
         post.error = None
-        post.save(update_fields=['likes', 'comments_count', 'views', 'follows', 'last_checked_at', 'next_check_at', 'error'])
+        post.missing_checks = 0
+        post.save(update_fields=['likes', 'comments_count', 'views', 'follows', 'last_checked_at', 'next_check_at', 'error', 'missing_checks'])
 
         metrics_changed = (
                 post.views != old_views or
@@ -951,6 +969,8 @@ def update_post_metrics(post: Post) -> Post:
 
         # (a) Media topilmadi / o'chirilgan
         if exc.is_deleted or error_type == InstagramErrorType.MEDIA_NOT_FOUND:
+            if not register_media_missing(post):
+                return post
             post.status = 'deleted'
             post.next_check_at = None
             post.deleted_detected_at = timezone.now()

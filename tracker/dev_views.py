@@ -145,8 +145,14 @@ def simulate_delete(request):
     # Keyingi tekshiruvda media_not_found berish uchun simulyatsiya bayrog'ini o'rnatamiz
     r.set(f"dry_run:sim:post:{post.id}:error", "media_not_found", ex=300)
 
-    # Haqiqiy tekshiruv quvurini ishga tushiramiz (post o'chirilgan holatga o'tadi)
-    updated_post = update_post_metrics(post)
+    # Haqiqiy tekshiruv quvurini ishga tushiramiz. Real tizimda post ketma-ket
+    # DELETE_CONFIRM_ATTEMPTS marta topilmagandagina 'deleted' bo'ladi, shuning uchun
+    # simulyatsiya shu to'liq tasdiqlash siklini birdaniga bajaradi.
+    updated_post = post
+    for _ in range(max(1, int(getattr(settings, 'DELETE_CONFIRM_ATTEMPTS', 3)))):
+        updated_post = update_post_metrics(updated_post)
+        if updated_post.status == 'deleted':
+            break
 
     return Response({
         "message": f"Post #{post.id} o'chirilishi simulyatsiya qilindi va post holati 'deleted' ga o'tdi.",

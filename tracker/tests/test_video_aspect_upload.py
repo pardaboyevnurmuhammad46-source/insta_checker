@@ -85,7 +85,6 @@ def create_mock_signed_request(payload: dict, secret: str) -> str:
 
 class Phase7EnhancementsTestCase(TestCase):
     def setUp(self):
-        from rest_framework.test import APIClient
         from tracker.services import validate_video_orientation
         self.validate_video_orientation = validate_video_orientation
         self.user = User.objects.create_user(username='enh_user', password='password123')
@@ -98,11 +97,9 @@ class Phase7EnhancementsTestCase(TestCase):
         )
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
-        from django.core.cache import cache
         cache.clear()
 
     def test_video_orientation_detection(self):
-        import io, struct
         # Gorizontal video (width=1920, height=1080)
         buf_horiz = io.BytesIO()
         buf_horiz.write(b'\x00' * 16)
@@ -184,13 +181,17 @@ class ResumableUploadTestCase(TestCase):
         dummy_video = SimpleUploadedFile("test_resumable.mp4", b"dummy_mp4_bytes", content_type="video/mp4")
         self.link = UniqueLink.objects.create(user=self.user, video=dummy_video)
 
+    @patch('tracker.services.process_and_verify_post_ai')
+    @patch('tracker.services.check_content_publishing_limit', return_value=(True, None, None))
+    @patch('tracker.services.check_instagram_account_type', return_value='BUSINESS')
     @patch('tracker.services.get_media_permalink')
     @patch('tracker.services.publish_container')
     @patch('tracker.services.wait_for_container_ready')
     @patch('tracker.services.upload_video_binary')
     @patch('tracker.services.create_reels_container_resumable')
     def test_resumable_upload_flow_success(
-        self, mock_create_resumable, mock_upload_binary, mock_wait, mock_publish, mock_permalink
+        self, mock_create_resumable, mock_upload_binary, mock_wait, mock_publish, mock_permalink,
+        _mock_acc_type, _mock_limit, _mock_ai,
     ):
         mock_create_resumable.return_value = ("resumable_container_123", "https://rupload.facebook.com/ig-api-upload/v21.0/resumable_container_123")
         mock_wait.return_value = True
@@ -240,7 +241,6 @@ class ResumableUploadTestCase(TestCase):
         mock_resp_upload.status_code = 200
         mock_post.return_value = mock_resp_upload
 
-        import io
         dummy_stream = io.BytesIO(b"binary_video_stream")
         client.upload_video_binary(
             upload_url=upload_uri,
@@ -257,7 +257,6 @@ class ResumableUploadTestCase(TestCase):
 
 class VideoAspectConversionTestCase(TestCase):
     def setUp(self):
-        from rest_framework.test import APIClient
         self.client = APIClient()
         self.user = User.objects.create_user(username='aspect_user', password='password123')
         self.client.force_authenticate(user=self.user)

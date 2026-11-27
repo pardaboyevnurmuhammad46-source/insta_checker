@@ -11,3 +11,6 @@ staticfiles/
 *.sql
 celerybeat-schedule*
 locust.log
+loadtest/results/
+.env.loadtest_backup
+static/

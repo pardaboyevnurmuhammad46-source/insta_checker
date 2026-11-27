@@ -1,132 +1,104 @@
-# import random, io
-# from locust import HttpUser, task, between
-# from locust.exception import StopUser
-#
-# class ApiUser(HttpUser):
-#     wait_time = between(1, 3)
-#
-#     def on_start(self):
-#         n = random.randint(1, 50)
-#         with self.client.post("/api/token/",
-#                               json={"username": f"loadtest{n}", "password": "loadtest123"},
-#                               name="/api/token/", catch_response=True) as r:
-#             if r.status_code != 200:
-#                 r.failure(f"login failed: {r.status_code}")
-#                 raise StopUser()
-#             token = r.json()["access"]
-#         self.client.headers.update({"Authorization": f"Bearer {token}"})
-#
-#     @task(10)
-#     def summary(self):
-#         self.client.get("/api/me/summary/")
-#
-#     @task(6)
-#     def posts(self):
-#         self.client.get("/api/me/posts/")
-#
-#     @task(4)
-#     def notifications(self):
-#         self.client.get("/api/me/notifications/")
-#
-#     @task(2)
-#     def publish_status(self):
-#         self.client.get("/api/user/publish-status/")
-#
-#     @task(1)
-#     def upload_video(self):
-#         fake_video = io.BytesIO(b"\x00" * 2 * 1024 * 1024)  # 2 MB soxta video
-#         self.client.post(
-#             "/api/user/upload-video/",
-#             files={"video": ("test.mp4", fake_video, "video/mp4")},  # "video" maydon nomini tekshiring
-#             name="/api/user/upload-video/",
-#         )
+"""
+Insta Checker yuk testi (sayt/API tomoni).
 
+Faqat INSTAGRAM_MODE=mock da ishlating: loadtest/run_stages.sh hammasini o'zi sozlaydi.
+Instagram'ga joylash tezligini Locust o'lchamaydi, uni loadtest/publish_monitor.sh SQL bilan o'lchaydi.
 
-import io, os, random
-from locust import HttpUser, task, between
+Qo'lda ishga tushirish:
+    ./venv/bin/locust -f loadtest/locustfile.py --host http://localhost:8080 \
+        --headless -u 100 -r 10 -t 5m --csv loadtest/results/natija100
+"""
+import itertools
+import os
+
+from locust import HttpUser, between, task
 from locust.exception import StopUser
 
-TOKENS = {}
-REAL_MP4 = "loadtest/sample.mp4"   # ixtiyoriy: haqiqiy video (Test B uchun)
+USER_COUNT = int(os.getenv("LOADTEST_USERS", "1000"))
+PASSWORD = os.getenv("LOADTEST_PASSWORD", "loadtest123")
+ADMIN_USERNAME = os.getenv("LOADTEST_ADMIN_USERNAME", "admin")
+ADMIN_PASSWORD = os.getenv("LOADTEST_ADMIN_PASSWORD", "admin123")
 
-class ApiUser(HttpUser):
-    wait_time = between(3, 8)
+# Har bir Locust user alohida akkaunt oladi (loadtest1, loadtest2, ...).
+# Hamma bitta akkauntdan publish qilsa, 409/cooldown'ga urilib natija buziladi.
+_account_counter = itertools.count(0)
+
+
+def login(user: HttpUser, username: str, password: str) -> None:
+    # Login on_start'da bir marta: haqiqiy user ham bir marta kirib, keyin panelda ishlaydi.
+    # Task qilinsa, sekin parol hash'i (~300 ms) butun natijani buzadi.
+    with user.client.post(
+        "/api/token/",
+        json={"username": username, "password": password},
+        name="/api/token/",
+        catch_response=True,
+    ) as res:
+        if res.status_code != 200:
+            res.failure(f"login {username}: {res.status_code} {res.text[:120]}")
+            raise StopUser()
+        user.client.headers["Authorization"] = f"Bearer {res.json()['access']}"
+
+
+class PanelUser(HttpUser):
+    """Oddiy foydalanuvchi: /app paneli (frontend shu endpointlarni chaqiradi)."""
+    weight = 20
+    wait_time = between(2, 5)
 
     def on_start(self):
-        n = random.randint(1, 1000)
-        name = f"loadtest{n}"
-        if name not in TOKENS:
-            r = self.client.post("/api/token/", json={"username": name, "password": "loadtest123"},
-                                 name="/api/token/")
-            if r.status_code != 200:
-                raise StopUser()
-            TOKENS[name] = r.json()["access"]
-        self.client.headers["Authorization"] = f"Bearer {TOKENS[name]}"
-
-    # @task(10)
-    # def summary(self):
-    #     self.client.get("/api/me/summary/")
-    #
-    # @task(6)
-    # def posts(self):
-    #     self.client.get("/api/me/posts/")
-    #
-    # @task(4)
-    # def notifications(self):
-    #     self.client.get("/api/me/notifications/")
-    #
-    # @task(2)
-    # def publish_status(self):
-    #     self.client.get("/api/user/publish-status/")
+        n = next(_account_counter) % USER_COUNT + 1
+        login(self, f"loadtest{n}", PASSWORD)
 
     @task(10)
-    def summary(self): self.client.get("/api/me/summary/")
-    @task(6)
-    def posts(self): self.client.get("/api/me/posts/")
-    @task(4)
-    def notifications(self): self.client.get("/api/me/notifications/")
+    def summary(self):
+        self.client.get("/api/me/summary/")
+
+    @task(5)
+    def posts(self):
+        self.client.get("/api/me/posts/")
+
     @task(3)
-    def status(self): self.client.get("/api/user/publish-status/")
+    def notifications(self):
+        self.client.get("/api/me/notifications/")
+
     @task(2)
-    def prizes(self): self.client.get("/api/me/prizes/")
+    def prizes(self):
+        self.client.get("/api/me/prizes/")
 
-
-    # @task(1)
-    # def upload_video(self):
-    #     fake = io.BytesIO(b"\x00" * 2 * 1024 * 1024)
-    #     self.client.post("/api/user/upload-video/",
-    #                      files={"file": ("test.mp4", fake, "video/mp4")},
-    #                      name="/api/user/upload-video/")
-
-    # @task(1)
-    # def publish(self):
-    #     self.client.post("/api/user/publish/", name="/api/user/publish/")
-
+    @task(3)
+    def publish_status(self):
+        # Frontend joylash paytida shu endpointni har 2 soniyada so'raydi
+        self.client.get("/api/user/publish-status/")
 
     @task(1)
     def publish(self):
-        with self.client.post("/api/user/publish/",
-                              name="/api/user/publish/",
-                              catch_response=True) as r:
-            if r.status_code in (202, 409, 429):
-                r.success()
+        # Payload kerak emas: video get_video_for_user() orqali serverda tanlanadi.
+        with self.client.post("/api/user/publish/", name="/api/user/publish/", catch_response=True) as res:
+            if res.status_code == 202:
+                res.success()  # navbatga qo'yildi
+            elif res.status_code in (409, 429):
+                res.success()  # 409: jarayonda post bor, 429: kunlik limit. Biznes qoidasi, server xatosi emas
             else:
-                # r.failure(f"publish: {r.status_code} {r.text[:100]}")
-                r.failure(f"{r.status_code} {r.text[:120]}")
+                # 400 bu loyihada SOZLASH xatosi: Instagram ulanmagan yoki video yo'q/tayyor emas.
+                # Muvaffaqiyat deb sanalmaydi, aks holda test publishni umuman o'lchamay qoladi.
+                res.failure(f"{res.status_code} {res.text[:120]}")
 
 
-class UploadUser(ApiUser):
-    """Video yuklash va joylash. Faqat Test B/C da ishlating."""
-    weight = 0
-    wait_time = between(5, 15)
-    tasks = []
+class AdminUser(HttpUser):
+    """Administrator: /admin-panel."""
+    weight = 1
+    wait_time = between(3, 8)
+
+    def on_start(self):
+        login(self, ADMIN_USERNAME, ADMIN_PASSWORD)
 
     @task(3)
-    def upload(self):
-        if os.path.exists(REAL_MP4):
-            data = open(REAL_MP4, "rb").read()
-        else:
-            data = b"\x00" * 5 * 1024 * 1024   # 5 MB soxta
-        self.client.post("/api/user/upload-video/",
-                         files={"file": ("t.mp4", io.BytesIO(data), "video/mp4")},
-                         name="/api/user/upload-video/")
+    def summary(self):
+        self.client.get("/api/admin/summary/")
+
+    @task(1)
+    def users_list(self):
+        self.client.get("/api/admin/users/?page=1", name="/api/admin/users/")
+
+    @task(1)
+    def posts_list(self):
+        self.client.get("/api/admin/posts/?page=1", name="/api/admin/posts/")

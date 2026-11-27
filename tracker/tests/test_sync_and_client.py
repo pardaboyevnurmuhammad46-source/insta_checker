@@ -573,7 +573,6 @@ class SyncUserMediaAndCeleryTasksTestCase(TestCase):
     @patch('tracker.tasks.sync_user_media')
     def test_sync_user_media_task_retry_on_network_error(self, mock_sync):
         from tracker.tasks import sync_user_media_task
-        from tracker.exceptions import InstagramNetworkError
 
         mock_sync.side_effect = InstagramNetworkError("Instagram network timeout")
 

@@ -36,6 +36,26 @@ REQUIRED_PERMISSIONS = {
 }
 
 
+def count_check(name: str):
+    try:
+        r = get_redis_client()
+        key = time.strftime(f'stats:{name}:%Y%m%d%H', time.gmtime())
+        r.incr(key)
+        r.expire(key, 8 * 86400)
+    except Exception:
+        pass
+
+
+def checks_in_last(name: str, hours: int) -> int:
+    r = get_redis_client()
+    now = time.time()
+    total = 0
+    for i in range(hours):
+        key = time.strftime(f'stats:{name}:%Y%m%d%H', time.gmtime(now - i * 3600))
+        total += int(r.get(key) or 0)
+    return total
+
+
 class InstagramClient(ABC):
     """
     Instagram Graph API bilan ishlash uchun umumiy mijoz interfeysi.
@@ -131,26 +151,6 @@ class InstagramClient(ABC):
     def get_media_insights(self, access_token: str, media_id: str, account_id: int | None = None) -> dict:
         """Media statistikasi va tahlillarini oladi (views, reach, likes, comments, shares, saved)."""
         pass
-
-    # def count_check(name: str):
-    def count_check(name: str):
-        try:
-            r = get_redis_client()
-            key = time.strftime(f'stats:{name}:%Y%m%d%H', time.gmtime())
-            r.incr(key)
-            r.expire(key, 8 * 86400)
-        except Exception:
-            pass
-
-
-    def checks_in_last(name: str, hours: int) -> int:
-        r = get_redis_client()
-        now = time.time()
-        total = 0
-        for i in range(hours):
-            key = time.strftime(f'stats:{name}:%Y%m%d%H', time.gmtime(now - i * 3600))
-            total += int(r.get(key) or 0)
-        return total
 
     @abstractmethod
     def get_media_follows(self, access_token: str, media_id: str) -> dict:

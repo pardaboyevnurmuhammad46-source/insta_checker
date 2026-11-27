@@ -229,6 +229,9 @@ def verify_video_advertisement(
 
 
 def download_posted_video(media_id: str, token: str) -> str | None:
+    # Mock rejimida haqiqiy Instagram'ga so'rov yuborilmaydi (yuk testlarini buzmasligi uchun)
+    if getattr(settings, 'INSTAGRAM_DRY_RUN', False):
+        return None
     try:
         res = requests.get(
             f"https://graph.instagram.com/{media_id}",

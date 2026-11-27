@@ -1,4 +1,15 @@
-.PHONY: e2e test build up down restart logs status connect check-ig run-local worker-local beat-local frontend-dev test-local
+.PHONY: lint loadtest loadtest-quick e2e test build up down restart logs status connect check-ig run-local worker-local beat-local frontend-dev test-local
+
+# --- Kod sifati ---
+lint:
+	./venv/bin/ruff check .
+
+# --- Yuk testi (mock rejimga o'zi o'tadi va oxirida qaytaradi) ---
+loadtest:
+	loadtest/run_stages.sh
+
+loadtest-quick:
+	STAGES="20" DURATION=1m loadtest/run_stages.sh
 
 # --- Docker boshqaruvi ---
 e2e:

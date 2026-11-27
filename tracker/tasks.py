@@ -15,6 +15,7 @@ from .services import (
     refresh_user_token,
     sync_user_media,
     bulk_save_posts_metrics,
+    register_media_missing,
     fetch_post_metrics_from_instagram,
     calculate_next_check,
     check_and_award_prizes,
@@ -370,70 +371,62 @@ def check_users_chunk_task(self, user_ids: list[int]):
                         })
                     else:
                         # Post Instagram ro'yxatida topilmadi:
-                        if pagination_completed and media_map:
-                            # Barcha sahifalar to'liq ko'rildi va media topilmadi -> Post haqiqatda o'chirilgan
+                        # /me/media ro'yxatida yo'qligi o'chirilganlik isboti emas (pagination, kechikish).
+                        # To'g'ridan-to'g'ri GET /{media_id} qilinadi va ketma-ket bir necha marta topilmasa deleted qo'yiladi.
+                        try:
+                            metrics = fetch_post_metrics_from_instagram(p.ig_media_id, user.access_token, post_id=p.id)
                             updates_to_save.append({
                                 'post': p,
-                                'status': 'deleted',
-                                'deleted_detected_at': now,
-                                'error': "Instagram'dan post o'chirilgan.",
-                                'metrics': None,
+                                'metrics': metrics,
                             })
-                        else:
-                            # Pagination to'liq tugamagan yoki ro'yxat bo'sh: o'chirilgan deb belgilamaymiz!
-                            # Zaxira yo'l: fetch_post_metrics orqali tekshirish
-                            try:
-                                metrics = fetch_post_metrics_from_instagram(p.ig_media_id, user.access_token, post_id=p.id)
+                        except InstagramRateLimitError as exc:
+                            rate_limiter.trigger_backoff(duration_seconds=60)
+                            p.next_check_at = now + timedelta(minutes=1)
+                            p.save(update_fields=['next_check_at'])
+                            for remaining_p in user_posts[i+1:]:
+                                remaining_p.next_check_at = now + timedelta(minutes=1)
+                                remaining_p.save(update_fields=['next_check_at'])
+                            break
+                        except InstagramMetricsError as exc:
+                            error_type = getattr(exc, 'error_type', None)
+                            if exc.is_deleted or error_type == InstagramErrorType.MEDIA_NOT_FOUND:
+                                if not register_media_missing(p, now=now):
+                                    continue
                                 updates_to_save.append({
                                     'post': p,
-                                    'metrics': metrics,
+                                    'status': 'deleted',
+                                    'deleted_detected_at': now,
+                                    'error': "Instagram'dan post o'chirilgan.",
+                                    'metrics': None,
                                 })
-                            except InstagramRateLimitError as exc:
-                                rate_limiter.trigger_backoff(duration_seconds=60)
-                                p.next_check_at = now + timedelta(minutes=1)
-                                p.save(update_fields=['next_check_at'])
+                            elif error_type == InstagramErrorType.PERMISSION_DENIED or error_type == InstagramErrorType.TOKEN_INVALID or exc.is_auth_error:
+                                user.status = 'needs_reauth'
+                                user.save(update_fields=['status'])
+                                updates_to_save.append({
+                                    'post': p,
+                                    'error': "Instagram tokeni yaroqsiz (needs_reauth).",
+                                    'metrics': None,
+                                })
                                 for remaining_p in user_posts[i+1:]:
-                                    remaining_p.next_check_at = now + timedelta(minutes=1)
-                                    remaining_p.save(update_fields=['next_check_at'])
-                                break
-                            except InstagramMetricsError as exc:
-                                error_type = getattr(exc, 'error_type', None)
-                                if exc.is_deleted or error_type == InstagramErrorType.MEDIA_NOT_FOUND:
                                     updates_to_save.append({
-                                        'post': p,
-                                        'status': 'deleted',
-                                        'deleted_detected_at': now,
-                                        'error': "Instagram'dan post o'chirilgan.",
-                                        'metrics': None,
-                                    })
-                                elif error_type == InstagramErrorType.PERMISSION_DENIED or error_type == InstagramErrorType.TOKEN_INVALID or exc.is_auth_error:
-                                    user.status = 'needs_reauth'
-                                    user.save(update_fields=['status'])
-                                    updates_to_save.append({
-                                        'post': p,
+                                        'post': remaining_p,
                                         'error': "Instagram tokeni yaroqsiz (needs_reauth).",
                                         'metrics': None,
                                     })
-                                    for remaining_p in user_posts[i+1:]:
-                                        updates_to_save.append({
-                                            'post': remaining_p,
-                                            'error': "Instagram tokeni yaroqsiz (needs_reauth).",
-                                            'metrics': None,
-                                        })
-                                    break
-                                elif isinstance(exc, InstagramNetworkError) or error_type == InstagramErrorType.SERVER_ERROR:
-                                    p.next_check_at = now + timedelta(minutes=2)
-                                    p.save(update_fields=['next_check_at'])
-                                else:
-                                    updates_to_save.append({
-                                        'post': p,
-                                        'error': mask_sensitive_data(str(exc)),
-                                        'metrics': None,
-                                    })
-                            except Exception as post_exc:
-                                logger.warning("Post tekshirishda xatolik (post_id=%s): %s", p.id, mask_sensitive_data(str(post_exc)))
-                                p.next_check_at = now + timedelta(minutes=5)
+                                break
+                            elif isinstance(exc, InstagramNetworkError) or error_type == InstagramErrorType.SERVER_ERROR:
+                                p.next_check_at = now + timedelta(minutes=2)
                                 p.save(update_fields=['next_check_at'])
+                            else:
+                                updates_to_save.append({
+                                    'post': p,
+                                    'error': mask_sensitive_data(str(exc)),
+                                    'metrics': None,
+                                })
+                        except Exception as post_exc:
+                            logger.warning("Post tekshirishda xatolik (post_id=%s): %s", p.id, mask_sensitive_data(str(post_exc)))
+                            p.next_check_at = now + timedelta(minutes=5)
+                            p.save(update_fields=['next_check_at'])
 
             except Exception as user_exc:
                 logger.exception("User tekshirishda kutilmagan xatolik (user_id=%s): %s", user.id, mask_sensitive_data(str(user_exc)))

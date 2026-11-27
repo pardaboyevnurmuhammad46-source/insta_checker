@@ -213,7 +213,6 @@ class CampaignPostsApiTestCase(TestCase):
 
     @patch('tracker.views.sync_user_media_task.delay')
     def test_user_sync_endpoint_and_throttle(self, mock_delay):
-        from django.core.cache import cache
         cache.clear()
 
         self.client.force_authenticate(user=self.user_a)
@@ -334,7 +333,6 @@ class AIVerificationTestCase(APITestCase):
         self.assertIn("topilmadi", result['explanation'])
 
     def test_prizes_not_awarded_for_rejected_or_revoked_posts(self):
-        from tracker.services import check_and_award_prizes
         for invalid_status in ['rejected', 'revoked', 'deleted', 'failed']:
             lk = UniqueLink.objects.create(user=self.user)
             p = Post.objects.create(

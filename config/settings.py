@@ -187,7 +187,7 @@ REST_FRAMEWORK = {
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
     'DEFAULT_THROTTLE_RATES': {
-        'login': '100000/minute',
+        'login': os.getenv('LOGIN_THROTTLE_RATE', '10/minute'),  # yuk testi uchun .env da oshiriladi
         'user_sync': '100000/minute',
     },
 }
@@ -236,6 +236,22 @@ CELERY_TIMEZONE = TIME_ZONE
 
 from celery.schedules import crontab
 
+# Navbatlar ajratilgan: og'ir ffmpeg/AI ishlari statistika va publishni kechiktirmasligi uchun
+# alohida worker (worker_media) da ishlaydi. Qolganlari asosiy worker'da.
+CELERY_TASK_DEFAULT_QUEUE = 'stats'
+CELERY_TASK_ROUTES = {
+    'tracker.tasks.process_video_task': {'queue': 'video'},
+    'tracker.tasks.verify_post_ai_task': {'queue': 'ai'},
+    'tracker.tasks.publish_reels_task': {'queue': 'publish'},
+    'tracker.tasks.check_all_due_posts_task': {'queue': 'stats'},
+    'tracker.tasks.check_users_chunk_task': {'queue': 'stats'},
+    'tracker.tasks.check_post_metrics_task': {'queue': 'stats'},
+    'tracker.tasks.sync_user_media_task': {'queue': 'stats'},
+    'tracker.tasks.sync_recent_active_users_task': {'queue': 'stats'},
+    'tracker.tasks.sync_other_users_task': {'queue': 'stats'},
+    'tracker.tasks.refresh_expiring_tokens_task': {'queue': 'stats'},
+}
+
 CELERY_BEAT_SCHEDULE = {
     # Har 5 daqiqada tekshirish vaqti yetgan postlarni aniqlash va tekshiruvga yuborish
     'check-all-due-posts-metrics': {
@@ -280,6 +296,9 @@ INSTAGRAM_ACCOUNT_RATE_LIMIT_PER_SEC = int(os.getenv('INSTAGRAM_ACCOUNT_RATE_LIM
 INSTAGRAM_ACCOUNT_RATE_LIMIT_PER_HOUR = int(os.getenv('INSTAGRAM_ACCOUNT_RATE_LIMIT_PER_HOUR', '200')) # per account per hour (taxminiy chegara)
 INSTAGRAM_USAGE_SLOWDOWN_PERCENT = int(os.getenv('INSTAGRAM_USAGE_SLOWDOWN_PERCENT', '80')) # Meta Business Usage chegarasi (foizda, standart: 80%)
 CHECK_BATCH_SIZE = int(os.getenv('CHECK_BATCH_SIZE', '1000'))
+# Post 'deleted' deb belgilanishidan oldin GET /{media_id} necha marta ketma-ket topilmasligi kerak
+DELETE_CONFIRM_ATTEMPTS = int(os.getenv('DELETE_CONFIRM_ATTEMPTS', '3'))
+DELETE_RECHECK_MINUTES = int(os.getenv('DELETE_RECHECK_MINUTES', '10'))
 MAX_POSTS_PER_RUN = int(os.getenv('MAX_POSTS_PER_RUN', '50000'))
 
 # Adaptiv tekshiruv chastotalari (daqiqalarda)
@@ -294,6 +313,7 @@ INSTAGRAM_MODE = os.getenv('INSTAGRAM_MODE', 'real').lower()
 if INSTAGRAM_MODE not in ('real', 'mock'):
     raise ValueError(f"Noto'g'ri INSTAGRAM_MODE: '{INSTAGRAM_MODE}'. Faqat 'real' yoki 'mock' bo'lishi mumkin.")
 INSTAGRAM_DRY_RUN = (INSTAGRAM_MODE == 'mock')
+LOADTEST_ALLOW_MOCK = os.getenv('LOADTEST_ALLOW_MOCK', '0') == '1'
 DRY_RUN_PUBLISH_DELAY_SECONDS = float(os.getenv('DRY_RUN_PUBLISH_DELAY_SECONDS', '2.0'))
 DRY_RUN_API_DELAY_MIN = float(os.getenv('DRY_RUN_API_DELAY_MIN', '0.0'))
 DRY_RUN_API_DELAY_MAX = float(os.getenv('DRY_RUN_API_DELAY_MAX', '0.0'))
@@ -302,6 +322,14 @@ DRY_RUN_API_DELAY_MAX = float(os.getenv('DRY_RUN_API_DELAY_MAX', '0.0'))
 INSTAGRAM_UPLOAD_MODE = os.getenv('INSTAGRAM_UPLOAD_MODE', 'resumable').lower()
 if INSTAGRAM_UPLOAD_MODE not in ('resumable', 'url'):
     INSTAGRAM_UPLOAD_MODE = 'resumable'
+
+# Testlar .env dan mustaqil bo'lishi kerak: deterministik qiymatlar va tarmoqsiz runner
+TESTING = 'test' in sys.argv
+if TESTING:
+    INSTAGRAM_MODE = 'real'
+    INSTAGRAM_DRY_RUN = False
+    INSTAGRAM_UPLOAD_MODE = 'resumable'
+    TEST_RUNNER = 'config.test_runner.NoNetworkTestRunner'
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'InstaChecker API',

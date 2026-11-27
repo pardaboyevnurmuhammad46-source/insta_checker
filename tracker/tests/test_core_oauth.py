@@ -384,9 +384,16 @@ class MetricsAndPrizesTestCase(TestCase):
             'data': [{'name': 'views', 'values': [{'value': 1250}]}]
         }
 
-        mock_get.side_effect = [resp1, resp2]
+        resp3 = MagicMock()
+        resp3.status_code = 200
+        resp3.json.return_value = {
+            'data': [{'name': 'follows', 'values': [{'value': 7}]}]
+        }
+
+        mock_get.side_effect = [resp1, resp2, resp3]
 
         metrics = fetch_post_metrics_from_instagram("media_12345", "token")
+        self.assertEqual(metrics['follows'], 7)
         self.assertEqual(metrics['likes'], 45)
         self.assertEqual(metrics['comments_count'], 12)
         self.assertEqual(metrics['views'], 1250)
@@ -423,6 +430,7 @@ class MetricsAndPrizesTestCase(TestCase):
         check_and_award_prizes(self.post)
         self.assertEqual(Prize.objects.filter(post=self.post).count(), 2)
 
+    @override_settings(DELETE_CONFIRM_ATTEMPTS=1)
     @patch('tracker.services.fetch_post_metrics_from_instagram')
     def test_update_post_metrics_handles_deleted(self, mock_fetch):
         mock_fetch.side_effect = InstagramMetricsError("Media deleted", is_deleted=True)

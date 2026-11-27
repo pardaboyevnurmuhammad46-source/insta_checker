@@ -241,6 +241,8 @@ class Post(models.Model):
     next_check_at = models.DateTimeField(null=True, blank=True, db_index=True)
     error = models.TextField(null=True, blank=True)
     retry_count = models.PositiveIntegerField(default=0)
+    # Ketma-ket necha marta Instagram'da topilmagani (o'chirilganini tasdiqlash uchun)
+    missing_checks = models.PositiveSmallIntegerField(default=0)
     caption = models.TextField(null=True, blank=True)
     transcript = models.TextField(null=True, blank=True)
     ai_verified = models.BooleanField(default=False, db_index=True)

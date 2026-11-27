@@ -445,7 +445,6 @@ class Phase1ModelsTestCase(TestCase):
 
 class Phase2AuthPermissionsTestCase(TestCase):
     def setUp(self):
-        from django.core.cache import cache
         cache.clear()
         self.client = APIClient()
 
@@ -604,7 +603,6 @@ class Phase2AuthPermissionsTestCase(TestCase):
 
 class Phase3VideoManagementTestCase(TestCase):
     def setUp(self):
-        from django.core.cache import cache
         cache.clear()
         self.client = APIClient()
 
@@ -753,7 +751,6 @@ class Phase3VideoManagementTestCase(TestCase):
 
 class Phase4UserInstagramAndPublishTestCase(TestCase):
     def setUp(self):
-        from django.core.cache import cache
         cache.clear()
         self.client = APIClient()
 
@@ -971,7 +968,6 @@ class Phase4UserInstagramAndPublishTestCase(TestCase):
 
 class Phase5StatsEngineTestCase(TestCase):
     def setUp(self):
-        from django.core.cache import cache
         cache.clear()
         
         self.user = User.objects.create_user(username="p5_user", password="pwd")
@@ -985,6 +981,7 @@ class Phase5StatsEngineTestCase(TestCase):
             views=100
         )
 
+    @override_settings(DELETE_CONFIRM_ATTEMPTS=1)
     @patch('tracker.services.requests.get')
     def test_deleted_media_vs_token_error(self, mock_get):
         # 1. Deleted media (404)
@@ -1052,7 +1049,6 @@ class Phase5StatsEngineTestCase(TestCase):
 
 class Phase6StatsApiTestCase(TestCase):
     def setUp(self):
-        from django.core.cache import cache
         cache.clear()
         self.client = APIClient()
 

@@ -349,7 +349,6 @@ class TokenEncryptionAndSecurityTestCase(TestCase):
 
     def test_missing_mandatory_env_raises_key_error(self):
         """Majburiy env o'zgaruvchilari yo'q bo'lsa KeyError berilishi tekshiriladi."""
-        import os
         mandatory_keys = ('INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET', 'TOKEN_ENCRYPTION_KEY', 'SECRET_KEY', 'DB_PASSWORD')
         for missing_key in mandatory_keys:
             env_copy = {k: "dummy_val" for k in mandatory_keys}

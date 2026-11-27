@@ -1,0 +1,14 @@
+# Linter: haqiqiy xatolarni (aniqlanmagan nom, takroriy ta'rif, sintaksis) topadi.
+# Ishga tushirish: make lint
+target-version = "py314"
+extend-exclude = ["venv", "vemv", "frontend", "*/migrations/*"]
+
+[lint]
+select = [
+    "E9",    # sintaksis / IO xatolari
+    "F63",   # noto'g'ri taqqoslash
+    "F7",    # noto'g'ri joydagi return/break/yield
+    "F821",  # aniqlanmagan nom (masalan Responsepublish, get_redis_client)
+    "F811",  # funksiya/import ikki marta ta'riflangan
+    "F823",  # lokal o'zgaruvchi e'lon qilinmasdan ishlatilgan
+]

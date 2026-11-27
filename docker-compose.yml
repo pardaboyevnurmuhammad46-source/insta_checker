@@ -42,8 +42,26 @@ services:
 
   worker:
     build: .
-    # gevent yoki yuqori concurrency bilan ishlash tavsiya etiladi (masalan: -P gevent yoki --concurrency 16)
-    command: celery -A config worker -l info --concurrency 16
+    # Asosiy worker: statistika, sinxronizatsiya va publish navbatlari
+    command: celery -A config worker -l info -Q stats,publish,celery --concurrency 6 -n main@%h
+    volumes:
+      - .:/app
+      - media_volume:/app/media
+    env_file: .env
+    environment:
+      - DB_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - INSTAGRAM_MODE=${INSTAGRAM_MODE:-real}
+      - REDIS_CACHE_URL=redis://redis:6379/1
+    depends_on:
+      - redis
+      - db
+
+  worker_media:
+    build: .
+    # Og'ir ishlar: ffmpeg konvertatsiya va AI transkripsiya (statistikani bloklamasligi uchun alohida)
+    command: celery -A config worker -l info -Q video,ai --concurrency 2 -n media@%h
     volumes:
       - .:/app
       - media_volume:/app/media

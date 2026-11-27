@@ -1200,7 +1200,7 @@ def user_publish_video(request):
         )
 
     if chosen_video.status in ['pending', 'processing']:
-        return Responsepublish(
+        return Response(
             {"error": "Videongiz hozirda tayyorlanmoqda (formatlanmoqda). Iltimos, jarayon tugashini kuting."},
             status=status.HTTP_400_BAD_REQUEST
         )
