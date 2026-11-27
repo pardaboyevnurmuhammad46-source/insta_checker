@@ -632,6 +632,21 @@ class DryRunInstagramClient(InstagramClient):
         return
 
     def check_container_status(self, container_id: str, access_token: str, account_id: int | None = None) -> dict:
+        # Meta videoni bir necha soniya qayta ishlaydi: birinchi tekshiruvdan boshlab
+        # DRY_RUN_PUBLISH_DELAY_SECONDS davomida IN_PROGRESS qaytaramiz (retry yo'lini sinash uchun).
+        self._apply_simulated_delay()
+        delay = float(getattr(settings, 'DRY_RUN_PUBLISH_DELAY_SECONDS', 2.0) or 0)
+        if delay > 0:
+            try:
+                r = get_redis_client()
+                key = f"dry_run:sim:container:{container_id}:first_seen"
+                now = time.time()
+                r.set(key, now, nx=True, ex=3600)
+                first_seen = float(r.get(key) or now)
+                if now - first_seen < delay:
+                    return {"status_code": "IN_PROGRESS", "id": container_id}
+            except Exception:
+                pass
         return {
             "status_code": "FINISHED",
             "id": container_id,

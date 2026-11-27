@@ -243,6 +243,8 @@ CELERY_TASK_ROUTES = {
     'tracker.tasks.process_video_task': {'queue': 'video'},
     'tracker.tasks.verify_post_ai_task': {'queue': 'ai'},
     'tracker.tasks.publish_reels_task': {'queue': 'publish'},
+    'tracker.tasks.finalize_reels_publish_task': {'queue': 'publish'},
+    'tracker.tasks.refresh_publishing_limit_task': {'queue': 'stats'},
     'tracker.tasks.check_all_due_posts_task': {'queue': 'stats'},
     'tracker.tasks.check_users_chunk_task': {'queue': 'stats'},
     'tracker.tasks.check_post_metrics_task': {'queue': 'stats'},
@@ -330,6 +332,15 @@ if TESTING:
     INSTAGRAM_DRY_RUN = False
     INSTAGRAM_UPLOAD_MODE = 'resumable'
     TEST_RUNNER = 'config.test_runner.NoNetworkTestRunner'
+    PUBLISHING_LIMIT_BACKGROUND_REFRESH = False  # testlar jonli Celery navbatiga vazifa yubormasin
+    # Testlardagi .delay()/apply_async() jonli worker'ga yetib bormasin (test bazasidagi post ID
+    # real bazadagi boshqa postga to'g'ri kelib qolishi mumkin): vazifalar xotiradagi navbatda qoladi.
+    CELERY_BROKER_URL = 'memory://'
+    CELERY_RESULT_BACKEND = 'cache+memory://'
+    # Testlar jonli Redis'dagi kesh, rate limiter va xato hisoblagichlariga tegmasin: alohida baza (db 15)
+    import re as _re
+    REDIS_CACHE_URL = _re.sub(r'/\d+$', '', CACHES['default']['LOCATION']) + '/15'
+    CACHES['default']['LOCATION'] = REDIS_CACHE_URL
 
 SPECTACULAR_SETTINGS = {
     'TITLE': 'InstaChecker API',

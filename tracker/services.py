@@ -289,7 +289,7 @@ def validate_video_orientation(file_field) -> str | None:
     return None
 
 
-def check_content_publishing_limit(user: InstagramUser) -> tuple[bool, str | None, dict | None]:
+def check_content_publishing_limit(user: InstagramUser, cached_only: bool = False) -> tuple[bool, str | None, dict | None]:
     """
     Foydalanuvchining Instagram Reels joylash kvotasini tekshiradi:
     1. Redis'da 60-120 soniyalik keshni tekshiradi.
@@ -315,6 +315,13 @@ def check_content_publishing_limit(user: InstagramUser) -> tuple[bool, str | Non
             return True, None, data
     except Exception as redis_exc:
         logger.debug("Redis publishing limit keshini o'qishda xatolik: %s", redis_exc)
+
+    if cached_only:
+        # Web so'rovi Instagram'ni kutmaydi (oldin publish/publish-status 95% ~0,9 s edi).
+        # Kesh yo'q: ruxsat beramiz va limitni fonda yangilaymiz. Haqiqiy chegarani
+        # publish_reels_for_link (worker) joylashdan oldin baribir Instagram'dan tekshiradi.
+        _schedule_publishing_limit_refresh(user.id, r)
+        return True, None, None
 
     try:
         client = get_instagram_client()
@@ -361,6 +368,19 @@ def check_content_publishing_limit(user: InstagramUser) -> tuple[bool, str | Non
     return is_allowed, reason, res_payload
 
 
+def _schedule_publishing_limit_refresh(user_id: int, r=None) -> None:
+    if not getattr(settings, 'PUBLISHING_LIMIT_BACKGROUND_REFRESH', True):
+        return
+    try:
+        # Bir user uchun 30 soniyada ko'pi bilan bitta fon so'rovi
+        if r is not None and not r.set(f"ig:publishing_limit:{user_id}:refreshing", "1", nx=True, ex=30):
+            return
+        from .tasks import refresh_publishing_limit_task
+        refresh_publishing_limit_task.delay(user_id)
+    except Exception as exc:
+        logger.debug("Publishing limit fon yangilanishini rejalashtirib bo'lmadi: %s", exc)
+
+
 def get_user_post_cooldown(user: InstagramUser) -> tuple[bool, int, timezone.datetime | None, str | None]:
     """
     Foydalanuvchining postlar orasidagi kutish (cooldown) holatini tekshiradi:
@@ -391,7 +411,16 @@ def get_user_post_cooldown(user: InstagramUser) -> tuple[bool, int, timezone.dat
     return False, 0, None, None
 
 
-def publish_reels_for_link(link_id: int, caption: str = '') -> Post:
+def publish_reels_for_link(link_id: int, caption: str = '', wait_for_ready: bool = True) -> Post:
+    """
+    Videoni Reels qilib joylaydi.
+
+    wait_for_ready=True (eski, sinxron): container tayyor bo'lishini shu yerda kutadi va nashr qiladi.
+    wait_for_ready=False (Celery uchun): container yaratilib video yuklangach darhol qaytadi
+    (post.status='publishing', post.ig_container_id saqlanadi). Nashrni finalize_reels_publish()
+    bajaradi, uni finalize_reels_publish_task retry(countdown) bilan chaqiradi, worker slotini
+    sleep bilan band qilmaydi.
+    """
     try:
         link = UniqueLink.objects.select_related('user').get(id=link_id)
     except UniqueLink.DoesNotExist as exc:
@@ -605,50 +634,106 @@ def publish_reels_for_link(link_id: int, caption: str = '') -> Post:
                     user.save(update_fields=['status'])
                 raise
 
+        if not wait_for_ready:
+            post.ig_container_id = container_id
+            post.caption = caption or (f"InstaChecker #{link.code}" if getattr(link, 'code', None) else "")
+            post.save(update_fields=['ig_container_id', 'caption'])
+            return post
+
         wait_for_container_ready(container_id, user.access_token, account_id=user.id)
-
-        _acquire_publishing_rate_limit(user.id)
-        ig_media_id = publish_container(user.ig_user_id, container_id, user.access_token, account_id=user.id)
-
-        permalink = get_media_permalink(ig_media_id, user.access_token, account_id=user.id)
-
-        post.ig_media_id = ig_media_id
-        post.permalink = permalink
-        post.status = 'published'
-        post.posted_at = timezone.now()
-        post.next_check_at = calculate_next_check(post)
-        post.error = None
-        post.caption = caption or (f"InstaChecker #{link.code}" if getattr(link, 'code', None) else "")
-        post.save(update_fields=['ig_media_id', 'permalink', 'status', 'posted_at', 'next_check_at', 'error', 'caption'])
-
-        try:
-            process_and_verify_post_ai(post)
-        except Exception as ai_err:
-            logger.warning("AI tahlilida xatolik (post_id=%s): %s", post.id, ai_err)
-
-        link.status = 'posted'
-        link.save(update_fields=['status'])
-
-        return post
+        return _complete_reels_publish(post, link, user, container_id, caption)
     except InstagramRateLimitError:
         raise
     except Exception as exc:
-        post.status = 'failed'
-        clean_err = str(exc)
-        if "access_token" in clean_err:
-            clean_err = "Instagram API autentifikatsiya xatoligi yuz berdi."
-        post.error = clean_err[:500]
-        post.save(update_fields=['status', 'error'])
-        link.status = 'failed'
-        link.save(update_fields=['status'])
+        _mark_publish_failed(post, link, exc)
         raise
-    # except Exception as exc:
-    #     post.status = 'failed'
-    #     post.error = str(exc)
-    #     post.save(update_fields=['status', 'error'])
-    #     link.status = 'failed'
-    #     link.save(update_fields=['status'])
-    #     raise
+
+
+def _mark_publish_failed(post: Post, link: UniqueLink, exc: Exception) -> None:
+    post.status = 'failed'
+    clean_err = str(exc)
+    if "access_token" in clean_err:
+        clean_err = "Instagram API autentifikatsiya xatoligi yuz berdi."
+    post.error = clean_err[:500]
+    post.save(update_fields=['status', 'error'])
+    link.status = 'failed'
+    link.save(update_fields=['status'])
+
+
+def _complete_reels_publish(post: Post, link: UniqueLink, user: InstagramUser, container_id: str, caption: str = '') -> Post:
+    """Tayyor (FINISHED) containerni nashr qiladi, permalink oladi, postni published qiladi va AI'ni ishga tushiradi."""
+    _acquire_publishing_rate_limit(user.id)
+    ig_media_id = publish_container(user.ig_user_id, container_id, user.access_token, account_id=user.id)
+
+    permalink = get_media_permalink(ig_media_id, user.access_token, account_id=user.id)
+
+    post.ig_media_id = ig_media_id
+    post.permalink = permalink
+    post.status = 'published'
+    post.posted_at = timezone.now()
+    post.next_check_at = calculate_next_check(post)
+    post.error = None
+    post.caption = caption or post.caption or (f"InstaChecker #{link.code}" if getattr(link, 'code', None) else "")
+    post.save(update_fields=['ig_media_id', 'permalink', 'status', 'posted_at', 'next_check_at', 'error', 'caption'])
+
+    try:
+        process_and_verify_post_ai(post)
+    except Exception as ai_err:
+        logger.warning("AI tahlilida xatolik (post_id=%s): %s", post.id, ai_err)
+
+    link.status = 'posted'
+    link.save(update_fields=['status'])
+    return post
+
+
+CONTAINER_ERROR_HINT = (
+    "Mumkin bo'lgan sabablar: "
+    "1) Video Reels talablariga mos emas (vertikal 9:16 emas yoki davomiyligi 3-90 soniya oralig'ida emas); "
+    "2) Video yuklash jarayonida xatolik yuz berdi; "
+    "3) Akkauntning kunlik Reels joylash limiti tugagan."
+)
+
+
+def finalize_reels_publish(post_id: int) -> Post | None:
+    """
+    Container holatini BIR MARTA tekshiradi (sleep yo'q):
+    - FINISHED: nashr qiladi va published postni qaytaradi;
+    - IN_PROGRESS (yoki akkaunt rate limiti band): None qaytaradi, chaqiruvchi keyinroq qayta urinadi;
+    - ERROR / EXPIRED: postni failed qiladi va InstagramPublishError ko'taradi.
+    """
+    post = Post.objects.select_related('link__user').get(id=post_id)
+    link, user = post.link, post.link.user
+    if post.status == 'published' and post.ig_media_id:
+        return post  # idempotent: retry paytida qayta nashr qilinmaydi
+    if not post.ig_container_id:
+        exc = InstagramPublishError("Container ID topilmadi, joylashni qaytadan boshlang.")
+        _mark_publish_failed(post, link, exc)
+        raise exc
+
+    allowed, _, _ = rate_limiter.acquire(account_id=user.id)
+    if not allowed:
+        return None
+
+    try:
+        status_data = check_container_status(post.ig_container_id, user.access_token, account_id=user.id)
+    except InstagramPublishNetworkError:
+        return None  # vaqtinchalik tarmoq xatosi: keyingi urinishda qayta tekshiriladi
+
+    status_code = status_data.get('status_code')
+    if status_code in ('ERROR', 'EXPIRED'):
+        exc = InstagramPublishError(f"Reels yuklash xatoligi: {status_data}. {CONTAINER_ERROR_HINT}")
+        _mark_publish_failed(post, link, exc)
+        raise exc
+    if status_code != 'FINISHED':
+        return None
+
+    try:
+        return _complete_reels_publish(post, link, user, post.ig_container_id)
+    except InstagramRateLimitError:
+        raise
+    except Exception as exc:
+        _mark_publish_failed(post, link, exc)
+        raise
 
 
 # ==========================================

@@ -736,6 +736,9 @@ class DryRunFullFlowTestCase(TestCase):
         link = UniqueLink.objects.get(token=link_token)
         # Celery taskni sinxron chaqirib, postni 'published' holatiga o'tkazamiz
         publish_reels_task(link.id)
+        # publish_reels_task container yaratadi; nashrni finalize_reels_publish_task (retry bilan) bajaradi
+        from tracker.tasks import finalize_reels_publish_task
+        finalize_reels_publish_task(Post.objects.get(link=link).id)
 
         post = Post.objects.get(link=link)
         self.assertEqual(post.status, "published")

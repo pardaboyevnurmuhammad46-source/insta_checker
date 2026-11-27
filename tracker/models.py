@@ -227,6 +227,8 @@ class Post(models.Model):
     link = models.OneToOneField(UniqueLink, on_delete=models.CASCADE, related_name='post')
     source = models.CharField(max_length=10, choices=SOURCE_CHOICES, default='site')
     ig_media_id = models.CharField(max_length=100, unique=True, null=True, blank=True)
+    # Meta media container ID: nashr qilinguncha finalize_reels_publish_task shu orqali holatni tekshiradi
+    ig_container_id = models.CharField(max_length=100, null=True, blank=True)
     permalink = models.URLField(max_length=500, null=True, blank=True)
     thumbnail_url = models.URLField(max_length=1000, null=True, blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='queued')

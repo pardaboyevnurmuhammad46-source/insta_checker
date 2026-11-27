@@ -401,20 +401,34 @@ class Echo:
         return value
 
 
+ADMIN_SUMMARY_CACHE_KEY = 'admin_summary_cache'
+ADMIN_SUMMARY_STALE_KEY = 'admin_summary_cache:stale'
+ADMIN_SUMMARY_LOCK_KEY = 'admin_summary_cache:lock'
+ADMIN_SUMMARY_CACHE_TTL = 60
+
+
 @extend_schema(responses={200: AdminSummarySerializer})
 @api_view(['GET'])
 # @permission_classes([IsAdminUser])
 @permission_classes([IsAdminRole])
 def admin_summary(request):
     """
-    Admin uchun umumiy statistika (Redis keshda 60 soniya saqlanadi).
+    Admin uchun umumiy statistika. To'liq javob Redis keshda 60 soniya saqlanadi.
+
+    Oldin kesh faqat SQL qismini saqlardi, Instagram xato hisoblagichlari (60 ta Redis HGETALL)
+    va limitga yetgan akkauntlar soni (barcha akkaunt kalitlari bo'yicha SCAN, akkaunt boshiga
+    2 ta Redis so'rov) har so'rovda qayta hisoblanardi: 100 userda median 290 ms.
+    Endi hammasi bitta kalitda. Kesh tugaganda faqat bitta so'rov qayta hisoblaydi
+    (qulf), qolganlari eski nusxani oladi (stampede himoyasi).
     """
-    cached_data = cache.get('admin_summary_cache')
+    cached_data = cache.get(ADMIN_SUMMARY_CACHE_KEY)
     if cached_data is not None:
-        cached_data["instagram_errors_last_hour"] = get_instagram_errors_last_hour()
-        cached_data["rate_limited_accounts_count"] = rate_limiter.get_rate_limited_accounts_count()
-        cached_data["dry_run"] = bool(getattr(settings, 'INSTAGRAM_DRY_RUN', False))
         return Response(AdminSummarySerializer(cached_data).data)
+
+    stale = cache.get(ADMIN_SUMMARY_STALE_KEY)
+    if stale is not None and not cache.add(ADMIN_SUMMARY_LOCK_KEY, 1, timeout=30):
+        # Boshqa so'rov hozir qayta hisoblayapti: eski (60-300 s) nusxani qaytaramiz
+        return Response(AdminSummarySerializer(stale).data)
 
     total_users = InstagramUser.objects.count()
     connected_users = InstagramUser.objects.filter(status='connected').count()
@@ -468,7 +482,9 @@ def admin_summary(request):
         "dry_run": bool(getattr(settings, 'INSTAGRAM_DRY_RUN', False)),
     }
 
-    cache.set('admin_summary_cache', data, timeout=60)
+    cache.set(ADMIN_SUMMARY_CACHE_KEY, data, timeout=ADMIN_SUMMARY_CACHE_TTL)
+    cache.set(ADMIN_SUMMARY_STALE_KEY, data, timeout=ADMIN_SUMMARY_CACHE_TTL * 5)
+    cache.delete(ADMIN_SUMMARY_LOCK_KEY)
     return Response(AdminSummarySerializer(data).data)
 
 dashboard_stats = admin_summary
@@ -1211,7 +1227,7 @@ def user_publish_video(request):
         )
 
     # Instagram kunlik post limitini tekshirish
-    can_post, limit_err, _ = check_content_publishing_limit(ig_user)
+    can_post, limit_err, _ = check_content_publishing_limit(ig_user, cached_only=True)
     if not can_post:
         return Response({"error": limit_err}, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
@@ -1417,7 +1433,7 @@ def user_publish_status(request):
         can_publish = True
 
     if can_publish and ig_user:
-        can_post, limit_err, _ = check_content_publishing_limit(ig_user)
+        can_post, limit_err, _ = check_content_publishing_limit(ig_user, cached_only=True)
         if not can_post:
             can_publish = False
             can_publish_reason = limit_err

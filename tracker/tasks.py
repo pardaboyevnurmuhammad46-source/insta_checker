@@ -11,6 +11,8 @@ from .instagram_errors import mask_sensitive_data, get_redis_client, InstagramEr
 from .instagram_client import get_instagram_client
 from .services import (
     publish_reels_for_link,
+    finalize_reels_publish,
+    check_content_publishing_limit,
     update_post_metrics,
     refresh_user_token,
     sync_user_media,
@@ -35,11 +37,14 @@ logger = logging.getLogger(__name__)
 def publish_reels_task(self, link_id: int, caption: str = ''):
     logger.info("Reels yuklash vazifasi boshlandi: link_id=%s", link_id)
     try:
-        post = publish_reels_for_link(link_id=link_id, caption=caption)
-        logger.info("Reels muvaffaqiyatli yuklandi: post_id=%s, media_id=%s", post.id, post.ig_media_id)
-        # Yangi chiqqan post statistikasini 15 soniyadan so'ng darhol birinchi marta tekshirish
-        check_post_metrics_task.apply_async(args=[post.id], countdown=15)
-        return {"post_id": post.id, "ig_media_id": post.ig_media_id, "status": post.status}
+        # Container yaratiladi va video yuklanadi, Meta qayta ishlashini KUTMAYMIZ:
+        # holatni finalize_reels_publish_task retry(countdown) bilan tekshiradi, worker slot bo'shaydi.
+        post = publish_reels_for_link(link_id=link_id, caption=caption, wait_for_ready=False)
+        if post.status == 'published':
+            return {"post_id": post.id, "ig_media_id": post.ig_media_id, "status": post.status}
+        finalize_reels_publish_task.apply_async(args=[post.id], countdown=FINALIZE_DELAYS[0])
+        logger.info("Container yaratildi, holat tekshiruvi rejalashtirildi: post_id=%s", post.id)
+        return {"post_id": post.id, "container_id": post.ig_container_id, "status": post.status}
     except InstagramRateLimitError as exc:
         retry_after = getattr(exc, 'retry_after', 60.0) or 60.0
         countdown = max(1, int(math.ceil(retry_after)))
@@ -91,6 +96,71 @@ def publish_reels_task(self, link_id: int, caption: str = ''):
     except Exception as exc:
         logger.exception("Kutilmagan xatolik (link_id=%s): %s", link_id, mask_sensitive_data(str(exc)))
         raise self.retry(exc=exc)
+
+
+# Container holatini tekshirish oraliqlari (soniya). Oldin worker shu vaqtni time.sleep bilan
+# band qilib o'tirardi (max ~90 s). Endi har tekshiruv orasida slot boshqa vazifalarga bo'sh.
+FINALIZE_DELAYS = [2, 3, 5, 8, 10]
+FINALIZE_MAX_WAIT_SECONDS = 300
+
+
+def _finalize_countdown(attempt: int) -> int:
+    return FINALIZE_DELAYS[min(attempt, len(FINALIZE_DELAYS) - 1)]
+
+
+def _finalize_retries_for(max_wait: int) -> int:
+    """Jami kutish max_wait soniyaga yetishi uchun nechta retry kerakligi (2+3+5+8+10+10+...)."""
+    retries, waited = 0, 0
+    while waited < max_wait:
+        waited += _finalize_countdown(retries)
+        retries += 1
+    return retries
+
+
+FINALIZE_MAX_RETRIES = _finalize_retries_for(FINALIZE_MAX_WAIT_SECONDS)
+
+
+@shared_task(bind=True, max_retries=FINALIZE_MAX_RETRIES)
+def finalize_reels_publish_task(self, post_id: int):
+    """Container FINISHED bo'lsa nashr qiladi, aks holda o'zini countdown bilan qayta rejalashtiradi."""
+    from celery.exceptions import MaxRetriesExceededError
+    attempt = self.request.retries
+    try:
+        post = finalize_reels_publish(post_id)
+    except Post.DoesNotExist:
+        logger.warning("finalize_reels_publish_task: post topilmadi id=%s", post_id)
+        return {"status": "missing"}
+    except InstagramRateLimitError as exc:
+        countdown = max(1, int(math.ceil(getattr(exc, 'retry_after', 60.0) or 60.0)))
+        raise self.retry(exc=exc, countdown=countdown)
+    except InstagramPublishError as exc:
+        logger.error("Reels nashr qilinmadi (post_id=%s): %s", post_id, mask_sensitive_data(str(exc)))
+        return {"post_id": post_id, "status": "failed"}
+
+    if post is None:
+        try:
+            raise self.retry(countdown=_finalize_countdown(attempt + 1))
+        except MaxRetriesExceededError:
+            post = Post.objects.select_related('link').get(id=post_id)
+            post.status = 'failed'
+            post.error = f"Reels videosini qayta ishlash vaqti tugadi (maksimal {FINALIZE_MAX_WAIT_SECONDS} soniya kutildi)."
+            post.save(update_fields=['status', 'error'])
+            post.link.status = 'failed'
+            post.link.save(update_fields=['status'])
+            return {"post_id": post_id, "status": "failed"}
+
+    logger.info("Reels muvaffaqiyatli nashr qilindi: post_id=%s, media_id=%s (%d ta tekshiruv)", post.id, post.ig_media_id, attempt + 1)
+    # Yangi chiqqan post statistikasini 15 soniyadan so'ng birinchi marta tekshirish
+    check_post_metrics_task.apply_async(args=[post.id], countdown=15)
+    return {"post_id": post.id, "ig_media_id": post.ig_media_id, "status": post.status}
+
+
+@shared_task
+def refresh_publishing_limit_task(user_id: int):
+    """Instagram kunlik joylash limitini fonda so'rab, Redis keshga yozadi (web so'rovlari faqat keshdan o'qiydi)."""
+    user = InstagramUser.objects.filter(id=user_id).first()
+    if user:
+        check_content_publishing_limit(user)
 
 
 @shared_task(bind=True, max_retries=5, default_retry_delay=60)
