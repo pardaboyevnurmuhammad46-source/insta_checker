@@ -15,3 +15,4 @@ loadtest/results/
 .env.loadtest_backup
 static/
 backups/
+loadtest/.cache/

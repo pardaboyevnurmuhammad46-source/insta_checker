@@ -1246,7 +1246,12 @@ def sync_user_media(instagram_user: InstagramUser) -> dict:
         return {'status': 'success', 'synced': 0, 'is_demo': True}
 
     try:
-        media_list = list_recent_media(token=token, limit=25)
+        if getattr(settings, 'INSTAGRAM_DRY_RUN', False):
+            # Mock rejimda haqiqiy graph.instagram.com ga so'rov ketmasin (oldin soxta tokenlar
+            # Instagram'ga yuborilib, akkauntlar 'needs_reauth' bo'lib qolardi)
+            media_list = get_instagram_client().list_recent_media(access_token=token, limit=25)
+        else:
+            media_list = list_recent_media(token=token, limit=25)
     except TokenInvalid as exc:
         logger.warning("Foydalanuvchi tokeni yaroqsiz (user_id=%s): %s", instagram_user.id, exc)
         instagram_user.status = 'needs_reauth'
@@ -1354,7 +1359,10 @@ def sync_user_media(instagram_user: InstagramUser) -> dict:
     # 3. Har bir verified post uchun get_media_insights chaqirilib, views va last_synced_at yangilanadi
     for post in verified_posts:
         try:
-            insights = get_media_insights(token=token, media_id=post.ig_media_id)
+            if getattr(settings, 'INSTAGRAM_DRY_RUN', False):
+                insights = get_instagram_client().get_media_insights(access_token=token, media_id=post.ig_media_id)
+            else:
+                insights = get_media_insights(token=token, media_id=post.ig_media_id)
             views = int(insights.get('views') or 0)
             now_ts = timezone.now()
             old_views = post.views

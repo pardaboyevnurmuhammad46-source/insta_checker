@@ -22,7 +22,7 @@ q() { $COMPOSE exec -T db psql -U "$DB_USER" -d "$DB_NAME" -tA -F, -c "$1"; }
 rc() { $COMPOSE exec -T redis redis-cli "$@"; }
 
 echo ">> Stack: API kechikishi ${LT_API_DELAY_MIN}-${LT_API_DELAY_MAX} s, worker concurrency ${LT_WORKER_CONCURRENCY:-6}"
-{ $COMPOSE build web && $COMPOSE up -d; } > "$OUT/stack_up.log" 2>&1 || { tail -20 "$OUT/stack_up.log"; exit 1; }
+{ { [ "${LT_BUILD:-0}" = "1" ] || ! docker image inspect insta_loadtest-app >/dev/null 2>&1; } && $COMPOSE build web; $COMPOSE up -d; } > "$OUT/stack_up.log" 2>&1 || { tail -20 "$OUT/stack_up.log"; exit 1; }
 for _ in $(seq 1 90); do
   [[ "$(curl -s http://localhost:8090/api/health/ || true)" == *'"dry_run":true'* ]] && break; sleep 2
 done
