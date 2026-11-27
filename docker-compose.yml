@@ -42,8 +42,26 @@ services:
 
   worker:
     build: .
-    # Asosiy worker: statistika, sinxronizatsiya va publish navbatlari
-    command: celery -A config worker -l info -Q stats,publish,celery --concurrency 6 -n main@%h
+    # Statistika va sinxronizatsiya. Chunk vazifalari uzun (~4 daqiqa): prefetch 1, oldindan yig'ib olmasin
+    command: celery -A config worker -l info -Q stats,celery --concurrency 6 --prefetch-multiplier 1 -n main@%h
+    volumes:
+      - .:/app
+      - media_volume:/app/media
+    env_file: .env
+    environment:
+      - DB_HOST=db
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - INSTAGRAM_MODE=${INSTAGRAM_MODE:-real}
+      - REDIS_CACHE_URL=redis://redis:6379/1
+    depends_on:
+      - redis
+      - db
+
+  worker_publish:
+    build: .
+    # Faqat Instagram'ga joylash: statistika navbati band bo'lsa ham joylash kutib qolmaydi
+    command: celery -A config worker -l info -Q publish --concurrency 3 -n publish@%h
     volumes:
       - .:/app
       - media_volume:/app/media

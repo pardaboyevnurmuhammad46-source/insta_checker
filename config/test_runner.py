@@ -20,5 +20,19 @@ def _blocked_send(self, request, *args, **kwargs):
 
 class NoNetworkTestRunner(DiscoverRunner):
     def run_tests(self, *args, **kwargs):
+        self._flush_test_redis()
         with patch('requests.adapters.HTTPAdapter.send', _blocked_send):
             return super().run_tests(*args, **kwargs)
+
+    @staticmethod
+    def _flush_test_redis():
+        """Test Redis bazasi (settings TESTING: db 15) har safar toza: oldingi ishga tushirishdan
+        qolgan kalitlar (masalan sync:pending:<id>) bir xil ID'li yangi test obyektlariga ta'sir qilmasin."""
+        from django.conf import settings
+        url = getattr(settings, 'REDIS_CACHE_URL', '')
+        if url.endswith('/15'):
+            import redis
+            try:
+                redis.Redis.from_url(url).flushdb()
+            except redis.RedisError:
+                pass

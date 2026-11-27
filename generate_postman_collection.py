@@ -290,7 +290,7 @@ folder_02 = {
                 "    var data = pm.response.json();",
                 "    pm.expect(data.username, 'to\\'g\\'ri username').to.eql(pm.environment.get('new_user_username'));",
                 "    pm.expect(data.user_id, 'user_id mavjud').to.be.a('number');",
-                "    pm.environment.set('new_user_id', data.user_id);",
+                "    pm.environment.set('new_user_id', data.instagram_user.id); pm.environment.set('new_auth_user_id', data.user_id);  // /api/users/{id}/ va /api/admin/users/{id}/ InstagramUser ID kutadi",
                 "});"
             ]
         ),
@@ -380,7 +380,7 @@ folder_02 = {
             method="POST",
             path="/api/admin/reset-password/",
             headers={"Authorization": "Bearer {{admin_access}}"},
-            body={"user_id": "{{new_user_id}}", "new_password": "NewStrongPass999!_"},
+            body={"user_id": "{{new_auth_user_id}}", "new_password": "NewStrongPass999!_"},
             description="Admin foydalanuvchi parolini /api/admin/reset-password/ orqali yangilaydi.",
             tests=[
                 "pm.test('Parol muvaffaqiyatli tiklanishi kerak (200)', function () {",
@@ -1326,7 +1326,7 @@ folder_10 = {
                 "    pm.response.to.have.status(201);",
                 "    var data = pm.response.json();",
                 "    pm.expect(data.user_id).to.be.a('number');",
-                "    pm.environment.set('e2e_user_id', data.user_id);",
+                "    pm.environment.set('e2e_user_id', data.instagram_user.id);",
                 "});"
             ]
         ),

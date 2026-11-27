@@ -140,3 +140,31 @@ class AdminSummaryCacheTestCase(TestCase):
             resp = self.client.get('/api/admin/summary/')
         self.assertEqual(resp.status_code, 200)
         scan.assert_not_called()
+
+
+class SyncDedupTestCase(TestCase):
+    """Bir user uchun navbatda faqat bitta sinxronizatsiya (oldin 5 daqiqada +20k takroriy vazifa)."""
+
+    def setUp(self):
+        self.ig = InstagramUser.objects.create(name="S", ig_user_id="ig_sync_1", access_token="tok_s", status="connected")
+        get_redis_client().delete(f"sync:pending:{self.ig.id}")
+
+    def tearDown(self):
+        get_redis_client().delete(f"sync:pending:{self.ig.id}")
+
+    @patch('tracker.tasks.sync_user_media_task.delay')
+    def test_second_enqueue_is_skipped_while_pending(self, mock_delay):
+        from tracker.tasks import enqueue_user_sync
+        self.assertTrue(enqueue_user_sync(self.ig.id))
+        self.assertFalse(enqueue_user_sync(self.ig.id))
+        self.assertFalse(enqueue_user_sync(self.ig.id))
+        mock_delay.assert_called_once_with(self.ig.id)
+
+    @patch('tracker.tasks.sync_user_media', return_value={'status': 'success'})
+    @patch('tracker.tasks.sync_user_media_task.delay')
+    def test_pending_cleared_after_sync_completes(self, mock_delay, _sync):
+        from tracker.tasks import enqueue_user_sync, sync_user_media_task
+        enqueue_user_sync(self.ig.id)
+        sync_user_media_task(self.ig.id)  # tugadi -> kalit o'chadi
+        self.assertTrue(enqueue_user_sync(self.ig.id))
+        self.assertEqual(mock_delay.call_count, 2)

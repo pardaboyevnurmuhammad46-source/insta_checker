@@ -501,7 +501,7 @@
                   "    var data = pm.response.json();",
                   "    pm.expect(data.username, 'to\\'g\\'ri username').to.eql(pm.environment.get('new_user_username'));",
                   "    pm.expect(data.user_id, 'user_id mavjud').to.be.a('number');",
-                  "    pm.environment.set('new_user_id', data.user_id);",
+                  "    pm.environment.set('new_user_id', data.instagram_user.id); pm.environment.set('new_auth_user_id', data.user_id);  // /api/users/{id}/ va /api/admin/users/{id}/ InstagramUser ID kutadi",
                   "});"
                 ]
               }
@@ -843,7 +843,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"user_id\": \"{{new_user_id}}\",\n  \"new_password\": \"NewStrongPass999!_\"\n}",
+              "raw": "{\n  \"user_id\": \"{{new_auth_user_id}}\",\n  \"new_password\": \"NewStrongPass999!_\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3480,7 +3480,7 @@
                   "    pm.response.to.have.status(201);",
                   "    var data = pm.response.json();",
                   "    pm.expect(data.user_id).to.be.a('number');",
-                  "    pm.environment.set('e2e_user_id', data.user_id);",
+                  "    pm.environment.set('e2e_user_id', data.instagram_user.id);",
                   "});"
                 ]
               }

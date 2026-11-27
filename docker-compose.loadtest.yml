@@ -66,7 +66,12 @@ services:
 
   worker:
     <<: *app
-    command: celery -A config worker -l warning -Q stats,publish,celery --concurrency ${LT_WORKER_CONCURRENCY:-6} -n lt-main@%h
+    command: celery -A config worker -l warning -Q stats,celery --concurrency ${LT_WORKER_CONCURRENCY:-6} --prefetch-multiplier 1 -n lt-main@%h
+    environment: *app-env
+
+  worker_publish:
+    <<: *app
+    command: celery -A config worker -l warning -Q publish --concurrency 3 -n lt-publish@%h
     environment: *app-env
 
   worker_media:

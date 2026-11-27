@@ -30,6 +30,8 @@ from .services import (
 )
 from .video_utils import process_video_file
 
+from celery.exceptions import Retry
+
 logger = logging.getLogger(__name__)
 
 
@@ -691,6 +693,34 @@ def process_video_task(self, video_id: int):
         return {"status": "failed", "error": str(exc)}
 
 
+# Bir user uchun navbatda faqat bitta sinxronizatsiya turadi. Oldin sync_recent_active_users_task
+# har 5 daqiqada hamma faol userlarni qayta navbatga qo'yardi: 20k faol userda 5 daqiqada +20k vazifa,
+# worker ~4,5k bajaradi, navbat cheksiz o'sib (116k) statistika tekshiruvlarini ham to'sib qo'yardi.
+SYNC_PENDING_TTL = 30 * 60
+
+
+def _sync_pending_key(user_id: int) -> str:
+    return f"sync:pending:{user_id}"
+
+
+def enqueue_user_sync(user_id: int) -> bool:
+    """sync_user_media_task ni navbatga qo'yadi, agar shu user uchun allaqachon navbatda bo'lmasa."""
+    try:
+        if not get_redis_client().set(_sync_pending_key(user_id), "1", nx=True, ex=SYNC_PENDING_TTL):
+            return False
+    except Exception as exc:
+        logger.debug("sync pending kalitini qo'yib bo'lmadi (user_id=%s): %s", user_id, exc)
+    sync_user_media_task.delay(user_id)
+    return True
+
+
+def _clear_sync_pending(user_id: int) -> None:
+    try:
+        get_redis_client().delete(_sync_pending_key(user_id))
+    except Exception:
+        pass
+
+
 @shared_task(bind=True, max_retries=3, default_retry_delay=30)
 def sync_user_media_task(self, user_id: int):
     """
@@ -698,6 +728,18 @@ def sync_user_media_task(self, user_id: int):
     Xatolik bo'lsa 30 soniya oraliq bilan ko'pi bilan 3 marta qayta urinadi.
     """
     logger.info("Foydalanuvchi medialarini sinxronizatsiya qilish boshlandi: user_id=%s", user_id)
+    try:
+        result = _sync_user_media(self, user_id)
+    except Retry:
+        raise  # qayta urinish navbatda turibdi: pending kaliti saqlanadi
+    except BaseException:
+        _clear_sync_pending(user_id)  # yakuniy xato: keyingi aylanishda qayta navbatga qo'yilsin
+        raise
+    _clear_sync_pending(user_id)
+    return result
+
+
+def _sync_user_media(self, user_id: int):
     try:
         user = InstagramUser.objects.get(id=user_id)
     except InstagramUser.DoesNotExist:
@@ -757,11 +799,10 @@ def sync_recent_active_users_task():
         .distinct()
     )
 
-    for uid in user_ids:
-        sync_user_media_task.delay(uid)
+    queued = sum(1 for uid in user_ids if enqueue_user_sync(uid))
 
-    logger.info("Faol foydalanuvchilar medialari sinxronizatsiyaga yuborildi: count=%d", len(user_ids))
-    return len(user_ids)
+    logger.info("Faol foydalanuvchilar medialari sinxronizatsiyaga yuborildi: %d ta (%d tasi allaqachon navbatda)", queued, len(user_ids) - queued)
+    return queued
 
 
 @shared_task
@@ -793,10 +834,9 @@ def sync_other_users_task():
         .distinct()
     )
 
-    for uid in other_user_ids:
-        sync_user_media_task.delay(uid)
+    queued = sum(1 for uid in other_user_ids if enqueue_user_sync(uid))
 
-    logger.info("Qolgan foydalanuvchilar sinxronizatsiyaga yuborildi: count=%d", len(other_user_ids))
-    return len(other_user_ids)
+    logger.info("Qolgan foydalanuvchilar sinxronizatsiyaga yuborildi: %d ta (%d tasi allaqachon navbatda)", queued, len(other_user_ids) - queued)
+    return queued
 
 
