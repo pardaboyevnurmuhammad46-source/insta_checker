@@ -1,0 +1,20 @@
+venv/
+.venv/
+media/
+staticfiles/
+db.sqlite3
+.env
+**/__pycache__/
+*.pyc
+*.tar.gz
+frontend/node_modules
+frontend/dist
+loadtest_media/
+backups/
+
+# eski fayllar, parolli .env nusxalari va baza zaxiralari image ichiga tushmasin
+eski/
+.env.bak*
+*.sql.gz
+loadtest_natija/
+bruno/

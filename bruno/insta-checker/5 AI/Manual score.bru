@@ -1,0 +1,37 @@
+meta {
+  name: Manual score
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{base}}/api/admin/videos/{{postId}}/
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "topics": [
+      {
+        "topic_id": 1,
+        "percent": 80
+      }
+    ],
+    "override": null
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Mavzu foizini qo'lda o'zgartirish. override: true (o'tdi) / false (o'tmadi) / null (AI qarori).
+}

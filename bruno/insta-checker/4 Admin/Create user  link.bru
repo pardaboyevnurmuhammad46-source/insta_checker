@@ -1,0 +1,32 @@
+meta {
+  name: Create user + link
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base}}/api/admin/users/
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "username": "bruno_test_1",
+    "password": "parol123"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) { bru.setEnvVar("userId", res.body.id); if (res.body.link) bru.setEnvVar("linkToken", res.body.link.token); }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([201, 400]);
+  });
+}

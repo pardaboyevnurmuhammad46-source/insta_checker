@@ -1,0 +1,21 @@
+meta {
+  name: Instagram connect URL
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{base}}/api/me/instagram/connect/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

@@ -1,0 +1,29 @@
+meta {
+  name: Instagram reels list
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{base}}/api/me/instagram/media/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:post-response {
+  if (res.status === 200 && res.body.length) bru.setEnvVar("mediaId", res.body[0].id);
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200, 400]);
+  });
+}
+
+docs {
+  Instagram'dagi o'z Reels'lari (tracked = allaqachon qo'shilgan).
+}

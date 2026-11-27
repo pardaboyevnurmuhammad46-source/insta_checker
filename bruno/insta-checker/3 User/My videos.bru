@@ -1,0 +1,25 @@
+meta {
+  name: My videos
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base}}/api/me/videos/?page=1
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:post-response {
+  if (res.status === 200 && res.body.results.length) bru.setEnvVar("postId", res.body.results[0].id);
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

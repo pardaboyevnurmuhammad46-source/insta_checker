@@ -1,0 +1,32 @@
+meta {
+  name: Login (admin)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base}}/api/auth/login/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "{{adminUsername}}",
+    "password": "{{adminPassword}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) bru.setEnvVar("adminToken", res.body.access);
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Admin token {{adminToken}} ga saqlanadi.
+}

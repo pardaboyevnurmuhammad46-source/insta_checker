@@ -1,0 +1,25 @@
+meta {
+  name: My video detail
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{base}}/api/me/videos/{{postId}}/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200, 404]);
+  });
+}
+
+docs {
+  Holat, AI natijasi (mavzular bo'yicha %), transkripsiya, statistika tarixi.
+}

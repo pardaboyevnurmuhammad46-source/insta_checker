@@ -1,0 +1,35 @@
+meta {
+  name: Login (user)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base}}/api/auth/login/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "{{username}}",
+    "password": "{{password}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 200) {
+    bru.setEnvVar("token", res.body.access);
+    bru.setEnvVar("refreshToken", res.body.refresh);
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Javob: access, refresh, role. access 30 daqiqa, refresh 7 kun amal qiladi. Token avtomatik {{token}} ga saqlanadi.
+}

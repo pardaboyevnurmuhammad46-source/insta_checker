@@ -1,0 +1,31 @@
+meta {
+  name: Regenerate link
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{base}}/api/admin/users/{{userId}}/link/
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "days": 7
+  }
+}
+
+script:post-response {
+  if (res.status === 200) bru.setEnvVar("linkToken", res.body.token);
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200, 400]);
+  });
+}

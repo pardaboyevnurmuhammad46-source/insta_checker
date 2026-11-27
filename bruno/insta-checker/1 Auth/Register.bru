@@ -1,0 +1,32 @@
+meta {
+  name: Register
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{base}}/api/auth/register/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "yangi_user_1",
+    "password": "parol123"
+  }
+}
+
+script:post-response {
+  if (res.status === 201) bru.setEnvVar("token", res.body.access);
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([201, 400]);
+  });
+}
+
+docs {
+  Ro'yxatdan o'tish. Band username -> 400. Bitta IP dan soatiga REGISTER_RATE (sukut 30).
+}

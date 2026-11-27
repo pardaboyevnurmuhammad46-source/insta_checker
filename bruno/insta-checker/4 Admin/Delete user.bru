@@ -1,0 +1,21 @@
+meta {
+  name: Delete user
+  type: http
+  seq: 8
+}
+
+delete {
+  url: {{base}}/api/admin/users/{{userId}}/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([204, 400]);
+  });
+}

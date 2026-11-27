@@ -1,0 +1,214 @@
+# Ishga tushirish:  docker compose up -d --build
+# Sayt:             http://localhost  (port HTTP_PORT bilan o'zgartiriladi)
+# Django admin:     http://localhost/django-admin/
+
+x-app: &app
+  build: .
+  image: insta-checker-app
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DB_ENGINE: postgresql
+    DB_HOST: db
+    DB_PORT: "5432"
+    DB_NAME: ${DB_NAME:-insta_checker}
+    DB_USER: ${DB_USER:-postgres}
+    DB_PASSWORD: ${DB_PASSWORD:-postgres}
+    REDIS_URL: redis://redis:6379
+    CELERY_BROKER_URL: redis://redis:6379/0
+    # Sinov uchun:  INSTAGRAM_MODE=fake docker compose up -d
+    INSTAGRAM_MODE: ${INSTAGRAM_MODE:-fake}
+  volumes:
+    - ./media:/app/media
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    command: postgres -c max_connections=300 -c shared_buffers=256MB
+    environment:
+      POSTGRES_DB: ${DB_NAME:-insta_checker}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Bazaga kompyuterdan ulanish (DBeaver, pgAdmin, psql): faqat shu kompyuterdan (127.0.0.1), tashqaridan yopiq
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"  # 5432 ni kompyuterdagi lokal PostgreSQL egallagan
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  web:
+    <<: *app
+    command: /app/entrypoint.sh
+    mem_limit: 1g   # bitta konteyner butun kompyuterni qotirmasin
+    volumes:
+      - ./media:/app/media
+      - static:/app/staticfiles
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # Instagramga joylash — tez bo'lishi kerak, boshqa navbatlar sekinlashtirmaydi
+  worker-publish:
+    <<: *app
+    # command: celery -A config worker -Q publish -l info --concurrency ${PUBLISH_CONCURRENCY:-4} -n publish@%h
+    # eski: prefork = 4 protsess x Django (~800 MB). Bu ish Instagram'ni kutish (IO) — thread'lar yetadi (~150 MB)
+    command: celery -A config worker -Q publish -l info --pool threads --concurrency ${PUBLISH_CONCURRENCY:-16} -n publish@%h
+    mem_limit: 512m
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # Kuzatuv: statistika, sovg'a, token, followers (eng ko'p vazifa)
+  worker-checks:
+    <<: *app
+    # command: celery -A config worker -Q checks -l info --concurrency ${CHECKS_CONCURRENCY:-8} -n checks@%h
+    # eski: prefork = 8 protsess (~650 MB). Tekshiruv ham IO (Instagram API) — thread'lar
+    command: celery -A config worker -Q checks -l info --pool threads --concurrency ${CHECKS_CONCURRENCY:-16} -n checks@%h
+    mem_limit: 512m
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # Og'ir: Whisper (ovoz tekshiruvi)
+  worker-ai:
+    <<: *app
+    # command: celery -A config worker -Q ai -l info --concurrency ${AI_CONCURRENCY:-2} -n ai@%h  # eski: 2 ta Whisper = 2x RAM
+    command: celery -A config worker -Q ai -l info --concurrency ${AI_CONCURRENCY:-1} -n ai@%h
+    mem_limit: ${AI_MEM_LIMIT:-1500m}   # Whisper small ~500 MB; oshib ketsa faqat shu worker qayta ishga tushadi
+    volumes:
+      - ./media:/app/media
+      - whisper:/root/.cache/huggingface   # Whisper modeli bir marta yuklanadi
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # Celery monitoring: http://localhost:5555
+  flower:
+    <<: *app
+    command: celery -A config flower --port=5555
+    ports:
+      # - "${FLOWER_PORT:-5555}:5555"  # eski: parolsiz panel butun tarmoqqa ochiq edi
+      - "127.0.0.1:${FLOWER_PORT:-5555}:5555"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # Bazani brauzerda ko'rish: http://localhost:8081 (faqat shu kompyuterdan)
+  #   Tizim: PostgreSQL, Server: db, Foydalanuvchi/parol/baza: .env dagi DB_USER / DB_PASSWORD / DB_NAME
+  adminer:
+    image: adminer:4
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8081}:8080"
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  beat:
+    <<: *app
+    command: celery -A config beat -l info -s /tmp/celerybeat-schedule
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # Nginx + React frontend (frontend/ shu image ichida build qilinadi)
+  nginx:
+    build:
+      context: .
+      dockerfile: nginx/Dockerfile
+    image: insta-checker-nginx
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - static:/app/staticfiles:ro
+      - ./media:/app/media:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Tashqi manzil. Docker bilan birga o'zi ishga tushadi — kompyuter qayta yoqilsa ham, terminal kerak emas.
+  # Eski usul: terminalda `ngrok http --url=... 80` (terminal yopilsa sayt o'chardi)
+  ngrok:
+    image: ngrok/ngrok:3-alpine
+    command: http --url=${NGROK_DOMAIN:-library-blanching-knoll.ngrok-free.dev} nginx:80 --log stdout
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    ports:
+      - "127.0.0.1:4040:4040"   # ngrok paneli: http://localhost:4040
+    depends_on:
+      - nginx
+    restart: unless-stopped
+    mem_limit: 128m
+
+  # Bazaning zaxira nusxasi: ishga tushganda va keyin har 24 soatda ./backups/ ga; 14 kundan eskisi o'chadi.
+  # Tiklash: gunzip -c backups/FAYL.sql.gz | docker compose exec -T db psql -U postgres ig_tracker_new
+  backup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: ${DB_USER:-postgres}
+      PGPASSWORD: ${DB_PASSWORD:-postgres}
+      PGDATABASE: ${DB_NAME:-insta_checker}
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    configs:
+      - source: backup_script
+        target: /backup.sh
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 256m
+
+configs:
+  backup_script:
+    content: |
+      while true; do
+        name=$${PGDATABASE}_$$(date +%Y-%m-%d_%H%M).sql.gz
+        # avval vaqtinchalik faylga; muvaffaqiyatli bo'lsagina asl nomga ko'chiriladi
+        if pg_dump | gzip > /backups/.partial; then
+          mv /backups/.partial /backups/$$name && echo "backup: $$name"
+        else
+          echo "backup XATO"
+        fi
+        find /backups -name '*.sql.gz' -mtime +$${KEEP_DAYS} -delete
+        sleep 86400
+      done
+
+volumes:
+  whisper:
+  pgdata:
+  redisdata:
+  static:

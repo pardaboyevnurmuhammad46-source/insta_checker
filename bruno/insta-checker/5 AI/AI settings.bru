@@ -1,0 +1,25 @@
+meta {
+  name: AI settings
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base}}/api/admin/ai/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+script:post-response {
+  if (res.status === 200 && res.body.topics.length) bru.setEnvVar("topicId", res.body.topics[0].id);
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

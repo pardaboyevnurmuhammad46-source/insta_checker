@@ -1,0 +1,27 @@
+meta {
+  name: Block user
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{base}}/api/admin/users/{{userId}}/block/
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "blocked": true
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

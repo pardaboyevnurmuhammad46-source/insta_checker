@@ -1,0 +1,29 @@
+meta {
+  name: Upload common video
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{base}}/api/admin/common-video/
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:multipart-form {
+  file: @file(/home/nurmuhammad/Videos/test.mp4)
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Celery tayyorlagach eski umumiy video o'rnini egallaydi.
+}

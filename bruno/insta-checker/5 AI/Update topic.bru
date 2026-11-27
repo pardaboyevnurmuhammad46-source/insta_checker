@@ -1,0 +1,29 @@
+meta {
+  name: Update topic
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{base}}/api/admin/ai/topics/{{topicId}}/
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "name": "Bruno test mavzu",
+    "min_percent": 65,
+    "is_active": false
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

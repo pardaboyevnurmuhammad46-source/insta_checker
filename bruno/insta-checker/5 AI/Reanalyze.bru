@@ -1,0 +1,25 @@
+meta {
+  name: Reanalyze
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base}}/api/admin/videos/{{postId}}/reanalyze/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200, 400]);
+  });
+}
+
+docs {
+  AI qayta tekshiradi (Claude tokeni sarflanadi).
+}

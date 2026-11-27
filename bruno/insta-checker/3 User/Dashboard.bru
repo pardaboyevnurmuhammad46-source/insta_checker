@@ -1,0 +1,25 @@
+meta {
+  name: Dashboard
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base}}/api/me/dashboard/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Kartalar, 30 kunlik ko'rishlar grafigi, keyingi sovg'a, oxirgi tekshiruv vaqti.
+}

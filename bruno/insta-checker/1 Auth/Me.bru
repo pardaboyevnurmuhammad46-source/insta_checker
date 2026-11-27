@@ -1,0 +1,25 @@
+meta {
+  name: Me
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base}}/api/me/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Kim kirgan, roli, Instagram holati, sovg'alar soni. Admin uchun mode (REAL/DRY_RUN).
+}

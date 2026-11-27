@@ -1,0 +1,27 @@
+meta {
+  name: Publish
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base}}/api/links/{{linkToken}}/publish/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "caption": "Zo'r aksiya! #aksiya"
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200, 400]);
+  });
+}
+
+docs {
+  Instagram ulangan bo'lsa post yaratiladi. Bitta link = bitta post (qayta chaqirilsa o'sha post qaytadi).
+}

@@ -1,0 +1,30 @@
+meta {
+  name: Publish own video
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{base}}/api/me/upload/
+  body: multipartForm
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:multipart-form {
+  caption: Mening videom #aksiya
+  file: @file(/home/nurmuhammad/Videos/test.mp4)
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([201, 400]);
+  });
+}
+
+docs {
+  Faylni o'zgartiring. Javob darhol (status=preparing), video Celery'da tekshiriladi/o'giriladi. REAL rejimda Instagram'ga joylanadi!
+}

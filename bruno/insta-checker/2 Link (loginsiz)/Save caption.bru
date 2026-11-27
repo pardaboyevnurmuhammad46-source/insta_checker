@@ -1,0 +1,23 @@
+meta {
+  name: Save caption
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base}}/api/links/{{linkToken}}/caption/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "caption": "Zo'r aksiya! #aksiya"
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

@@ -1,0 +1,25 @@
+meta {
+  name: Upload info
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base}}/api/me/upload/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Umumiy video, cooldown, kunlik limit, majburiy so'zlar.
+}

@@ -1,0 +1,21 @@
+meta {
+  name: My prizes
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{base}}/api/me/prizes/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

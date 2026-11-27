@@ -1,0 +1,56 @@
+# Yuklama sinovi uchun ALOHIDA stack: o'z bazasi, o'z media papkasi, INSTAGRAM_MODE=fake.
+# Haqiqiy saytga va Instagram'ga tegmaydi.
+#
+#   HTTP_PORT=8080 FLOWER_PORT=5556 DB_HOST_PORT=5434 ADMINER_PORT=8082 docker compose -p insta_lt -f docker-compose.yml -f docker-compose.loadtest.yml up -d --build
+#   docker compose -p insta_lt exec web python manage.py loadtest seed 2000
+#   venv/bin/locust -f locustfile.py -H http://localhost:8080          (grafik panel: http://localhost:8089)
+#   docker compose -p insta_lt exec web python manage.py loadtest report
+#   docker compose -p insta_lt -f docker-compose.yml -f docker-compose.loadtest.yml down -v   (hammasini o'chirish)
+
+x-loadtest-env: &lt_env
+  # INSTAGRAM_MODE: fake  # eski: doim fake. Endi ./loadtest.sh start-real bilan real Instagram ham bo'ladi
+  INSTAGRAM_MODE: ${LT_INSTAGRAM_MODE:-fake}
+  ANTHROPIC_API_KEY: ""            # sinovda pullik Claude chaqirilmaydi
+  OPENAI_API_KEY: ""
+  LOGIN_RATE: 100000/min           # bitta kompyuterdan minglab login/ro'yxat
+  REGISTER_RATE: 100000/hour
+  NUM_PROXIES: "1"
+  POST_COOLDOWN_SECONDS: "0"
+  MAX_POSTS_PER_USER_PER_DAY: "1000"
+  FIRST_CHECK_SECONDS: "60"       # statistika joylangandan 1 daqiqada (haqiqiy saytda 1 soat) — testga sig'sin
+  # PUBLIC_BASE_URL: http://localhost:8080  # eski: real rejimda Instagram videoni localhost'dan yuklay olmaydi
+  PUBLIC_BASE_URL: ${LT_PUBLIC_BASE_URL:-http://localhost:8080}
+  DEBUG: "False"
+
+services:
+  web:
+    environment: *lt_env
+    volumes:
+      - ./loadtest_media:/app/media
+      - static:/app/staticfiles
+  worker-publish:
+    environment: *lt_env
+    volumes: [./loadtest_media:/app/media]
+  worker-checks:
+    environment: *lt_env
+    volumes: [./loadtest_media:/app/media]
+  worker-ai:
+    environment: *lt_env
+    volumes: [./loadtest_media:/app/media, whisper:/root/.cache/huggingface]
+  beat:
+    environment: *lt_env
+    volumes: [./loadtest_media:/app/media]
+  flower:
+    environment: *lt_env
+  nginx:
+    volumes:
+      - static:/app/staticfiles:ro
+      - ./loadtest_media:/app/media:ro
+  # sinov stack'ida tashqi manzil va zaxira nusxa kerak emas (ngrok haqiqiy domen bilan to'qnashardi)
+  # ngrok:
+  #   profiles: [disabled]  # eski
+  # real rejimda (./loadtest.sh start-real) ngrok domeni shu stack'ka ulanadi (asosiy saytniki to'xtatiladi)
+  ngrok:
+    profiles: [real]
+  backup:
+    profiles: [disabled]

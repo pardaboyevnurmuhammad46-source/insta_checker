@@ -1,0 +1,21 @@
+meta {
+  name: Common video
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{base}}/api/admin/common-video/
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

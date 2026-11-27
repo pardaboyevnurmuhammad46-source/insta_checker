@@ -1,0 +1,25 @@
+meta {
+  name: Users
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base}}/api/admin/users/?filter=&q=&page=1
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  filter: active | blocked | no_instagram
+}

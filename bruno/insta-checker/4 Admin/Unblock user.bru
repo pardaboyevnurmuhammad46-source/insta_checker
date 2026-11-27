@@ -1,0 +1,27 @@
+meta {
+  name: Unblock user
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{base}}/api/admin/users/{{userId}}/block/
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+body:json {
+  {
+    "blocked": false
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}

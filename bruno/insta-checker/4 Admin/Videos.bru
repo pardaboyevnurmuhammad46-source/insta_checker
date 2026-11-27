@@ -1,0 +1,25 @@
+meta {
+  name: Videos
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{base}}/api/admin/videos/?status=&ai=&source=&q=&date_from=&date_to=&page=1
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  ai: failed | passed | unchecked | edited;  source: site | instagram;  status: preparing | pending | processing | published | deleted | failed
+}

@@ -1,0 +1,27 @@
+meta {
+  name: Import reel from Instagram
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{base}}/api/me/instagram/media/
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+body:json {
+  {
+    "media_id": "{{mediaId}}"
+  }
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([201, 400]);
+  });
+}

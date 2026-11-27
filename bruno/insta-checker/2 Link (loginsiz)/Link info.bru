@@ -1,0 +1,21 @@
+meta {
+  name: Link info
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base}}/api/links/{{linkToken}}/
+  body: none
+  auth: none
+}
+
+tests {
+  test("status", function() {
+    expect(res.status).to.be.oneOf([200]);
+  });
+}
+
+docs {
+  Link yaroqli bo'lsa: user, Instagram holati, video, caption, majburiy so'zlar, post holati. Yaroqsiz -> 400.
+}
