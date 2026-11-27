@@ -19,9 +19,14 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Load environment variables from .env file while preserving Docker container and shell overrides
-docker_env = {k: os.environ[k] for k in ('DB_HOST', 'CELERY_BROKER_URL', 'CELERY_RESULT_BACKEND', 'INSTAGRAM_MODE') if k in os.environ}
-load_dotenv(BASE_DIR / '.env', override=True)
-os.environ.update(docker_env)
+# DOTENV_OVERRIDE=0: konteyner muhiti ustun (yuk testi stack'i, docker-compose.loadtest.yml).
+# Standart (1): .env qiymatlari ustun, faqat quyidagi Docker kalitlari saqlanadi.
+if os.getenv('DOTENV_OVERRIDE', '1') == '0':
+    load_dotenv(BASE_DIR / '.env', override=False)
+else:
+    docker_env = {k: os.environ[k] for k in ('DB_HOST', 'CELERY_BROKER_URL', 'CELERY_RESULT_BACKEND', 'INSTAGRAM_MODE') if k in os.environ}
+    load_dotenv(BASE_DIR / '.env', override=True)
+    os.environ.update(docker_env)
 
 if 'test' in sys.argv and not os.environ.get('TOKEN_ENCRYPTION_KEY'):
     from cryptography.fernet import Fernet

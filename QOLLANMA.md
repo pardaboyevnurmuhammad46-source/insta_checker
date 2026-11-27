@@ -33,6 +33,27 @@ cd ~/server_loyxa/python_rojects_8/insta_checker
 | `redis` | Navbat, kesh, tezlik cheklagichlari |
 | `ngrok` | Saytni internetga HTTPS orqali ochadi (Instagram OAuth shuni talab qiladi) |
 
+### Papkalar va fayllar
+
+| Papka / fayl | Ichida nima bor | Kerakmi |
+|---|---|---|
+| `tracker/` | Asosiy backend: modellar, API (`views.py`), biznes mantiq (`services.py`), Celery (`tasks.py`), Instagram client, AI, testlar, migratsiyalar | ✅ asosiy |
+| `config/` | Django sozlamalari, URL'lar, Celery, test runner | ✅ |
+| `frontend/` | React kodi (`src/`), build natijasi (`dist/`, uni nginx beradi), `node_modules/` | ✅ |
+| `loadtest/` | Yuk testi va benchmark skriptlari, `results/` da natijalar | ✅ |
+| `postman/` | Postman API to'plami (`make e2e`). Bruno ham shu faylni import qila oladi | ✅ |
+| `docs/API.md` | API hujjati | ✅ |
+| `backups/` | Baza zaxiralari (`pg_dump`, git'ga kirmaydi) | ✅ |
+| `docker-compose.yml` | Asosiy sayt (real rejim, port 8080) | ✅ |
+| `docker-compose.loadtest.yml` | Alohida yuk testi stack'i (mock, port 8090) | ✅ |
+| `venv/` | Python muhiti (Django, locust, ruff) | ✅ lokal |
+| `media/` | Docker'dan oldingi eski videolar. Docker o'z `media_volume` hajmini ishlatadi | ❌ ishlatilmaydi |
+| `vemv/` | Adashib yaratilgan bo'sh virtual muhit | ❌ |
+| `static/` | `collectstatic` natijasi, har ishga tushganda qayta yaratiladi | ❌ git'ga kerak emas |
+| `natija*.csv`, `locust.log`, `loadtest/A200_*`, `run100_*`, `run200_*` | Eski yuk testlari natijalari | ❌ |
+
+Bruno: loyihada Bruno papkasi yo'q va kerak emas. Bruno kompyuterga alohida o'rnatilgan API sinash dasturi (Postman o'rnini bosadi).
+
 ## 2. Manzillar
 
 | Kim | Manzil |
@@ -93,21 +114,27 @@ make test                                                       # avtomatik test
 make lint                                                       # kod xatolarini qidirish (ruff)
 ```
 
-## 6. Yuk testi (Locust)
+## 6. Yuk testi (Locust) va benchmark
+
+Yuk testi **alohida stack'da** ishlaydi (`docker-compose.loadtest.yml`): o'z PostgreSQL, Redis, worker va beat'i bor, sayt http://localhost:8090, mock rejim. **Asosiy sayt (8080) real rejimda ishlashda davom etadi**, uning `.env` fayli va bazasiga tegilmaydi.
 
 ```bash
 make loadtest-quick   # 20 user, 1 daqiqa: sinov uchun
 make loadtest         # 100 → 300 → 600 → 1000 user, har biri 5 daqiqa (~30 daqiqa)
+make benchmark-stats  # statistika tekshiruvi: 100k post, API kechikishi 0,3-0,5 s, beat yoqilgan
+make loadtest-up      # test stack'ini qo'lda yoqish (http://localhost:8090, admin / admin123)
+make loadtest-down    # test stack'ini bazasi bilan birga o'chirish
 ```
 
-Skript o'zi bajaradi: `.env` ni zaxiralaydi, mock rejimni yoqadi (Instagram'ga hech narsa ketmaydi), beat'ni to'xtatadi (haqiqiy userlarning ma'lumoti himoyada), 1000 ta test akkauntni tayyorlaydi. Oxirida hammasini, xato bo'lsa ham, avtomatik qaytaradi.
+`make loadtest` o'zi bajaradi: test stack'ini yoqadi, 1000 ta test akkaunt (`loadtest1..1000`, parol `loadtest123`), admin va haqiqiy 9:16 default videoni yaratadi, bosqichlarni o'tkazadi va oxirida stack'ni to'xtatadi (`KEEP=1` bo'lsa yoqiq qoladi).
 
-**Test davomida sayt mock rejimda bo'ladi: haqiqiy joylash ishlamaydi.** Testni haqiqiy userlar kam bo'lgan paytda o'tkazing.
+Ikkala stack bitta serverda ishlagani uchun test paytida asosiy sayt biroz sekinlashishi mumkin (CPU umumiy).
 
 Natijalar: `loadtest/results/<vaqt>/`
 - `natija<N>_stats.csv`: har bir endpoint uchun javob vaqti (median, 95%, 99%)
 - `publish_queue_<N>.csv`: navbat holati, har 10 soniyada
 - `resources_<N>.txt`: konteynerlarning RAM va CPU yuklamasi
+- `bench_stats_<vaqt>/report.txt`: statistika benchmark'i va 1 million post uchun hisob
 
 Baho qoidasi: har bir endpointda xato 0 ta, 95% < 500 ms, 99% < 1 soniya. Bu shart birinchi buzilgan userlar soni saytning chegarasi hisoblanadi.
 
@@ -129,10 +156,23 @@ Xulosalar:
 - **`/api/admin/summary/` og'ir:** 100 userda ham median 290 ms (har safar katta agregatsiya hisoblanadi).
 - RAM muammo emas: eng yuqori qiymatlar web 456 MB, worker 488 MB, db 107 MB.
 
-Yuk testi to'xtab qolsa (masalan kompyuter o'chib qolsa), `.env` ni qo'lda tiklang:
-```bash
-mv .env.loadtest_backup .env && make up
-```
+Bu natija eski usulda o'lchangan (asosiy stack mock'ga o'tkazilgan edi) va publish/summary tuzatishlaridan oldin. Yangi usulda qisqa sinov (20 user): `publish-status` 95% 910 → 39 ms, `publish` 1000 → 170 ms, `admin/summary` median 290 → 13 ms.
+
+### Statistika benchmark'i (2026-11-27, `make benchmark-stats`)
+
+100 000 post (20 000 akkaunt × 5), mock API kechikishi 0,3–0,5 s, beat yoqilgan, worker concurrency 6, 40 daqiqa:
+
+| Ko'rsatkich | Natija |
+|---|---|
+| Tekshirildi | 27 000 post, xato 0, noto'g'ri `deleted` 0 |
+| Barqaror tezlik | **~41 500 post/soat** (11,5 post/s) |
+| API chaqiruvi | post boshiga 1,31 (1 ta insights + user boshiga 1 ta media ro'yxati) |
+| Worker CPU | ~10%: worker'lar API javobini kutib turadi, CPU bo'sh |
+
+**1 million post uchun hisob** (yosh taqsimoti: 5% < 24 soat, 15% 1–7 kun, 30% 7–30 kun, 50% > 30 kun):
+- Kerak: **~196 000 tekshiruv/soat** (yangi postlar har 30 daqiqada tekshirilgani uchun eng ko'p shular talab qiladi).
+- Hozirgi quvvat: 41 500/soat, ya'ni **4,7 baravar kam**. 1M postni bir marta aylanib chiqish ~24 soat oladi.
+- Yechim: tekshiruv I/O kutish bilan cheklangan, CPU bilan emas. `stats` worker'ini `-P gevent --concurrency 50` bilan ishga tushirish (yoki concurrency'ni ~30 ga ko'tarish) kerakli quvvatni beradi. Bu taxmin, gevent bilan alohida o'lchash kerak.
 
 ## 7. Muammo bo'lsa
 

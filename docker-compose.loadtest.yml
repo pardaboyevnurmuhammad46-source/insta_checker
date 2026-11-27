@@ -1,0 +1,98 @@
+# Yuk testi va benchmark uchun ALOHIDA stack: o'z PostgreSQL, Redis, worker va beat'i bor.
+# Asosiy sayt (docker-compose.yml) real rejimda ishlashda davom etadi, uning bazasiga tegilmaydi.
+#
+#   docker compose -f docker-compose.loadtest.yml up -d --build   # yoki: make loadtest-up
+#   sayt: http://localhost:8090  (mock rejim, Instagram'ga hech narsa ketmaydi)
+#   docker compose -f docker-compose.loadtest.yml down -v          # bazasi bilan o'chirish
+name: insta_loadtest
+
+x-app-env: &app-env
+  DOTENV_OVERRIDE: "0"            # .env emas, shu yerdagi qiymatlar ustun
+  DB_HOST: db
+  CELERY_BROKER_URL: redis://redis:6379/0
+  CELERY_RESULT_BACKEND: redis://redis:6379/0
+  REDIS_CACHE_URL: redis://redis:6379/1
+  INSTAGRAM_MODE: mock
+  LOADTEST_ALLOW_MOCK: "1"
+  DEBUG: "False"                  # DEBUG=True har bir SQL'ni xotiraga yozadi va natijani buzadi
+  ALLOWED_HOSTS: localhost,127.0.0.1,web,nginx
+  PUBLIC_BASE_URL: http://localhost:8090
+  SITE_URL: http://localhost:8090
+  INSTAGRAM_REDIRECT_URI: http://localhost:8090/oauth/callback/
+  LOGIN_THROTTLE_RATE: 100000/minute   # Locust hammani bitta IP'dan kiritadi
+  POST_COOLDOWN_SECONDS: "0"
+  MAX_POSTS_PER_USER_PER_DAY: "1000"
+  DRY_RUN_API_DELAY_MIN: ${LT_API_DELAY_MIN:-0.3}   # sun'iy Instagram API kechikishi (soniya)
+  DRY_RUN_API_DELAY_MAX: ${LT_API_DELAY_MAX:-1.0}
+  DRY_RUN_PUBLISH_DELAY_SECONDS: "5"                # Meta video qayta ishlashi (container IN_PROGRESS)
+
+x-app: &app
+  build: .
+  image: insta_loadtest-app
+  env_file: .env                  # faqat majburiy kalitlar (SECRET_KEY, TOKEN_ENCRYPTION_KEY, ...) uchun
+  volumes:
+    - .:/app
+    - lt_media:/app/media
+    - lt_static:/app/static
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_started
+
+services:
+  db:
+    image: postgres:15-alpine
+    command: postgres -c max_connections=200 -c shared_buffers=256MB
+    environment:
+      - POSTGRES_DB=${DB_NAME}
+      - POSTGRES_USER=${DB_USER}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - lt_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:alpine
+
+  web:
+    <<: *app
+    command: /app/entrypoint.sh
+    environment: *app-env
+
+  worker:
+    <<: *app
+    command: celery -A config worker -l warning -Q stats,publish,celery --concurrency ${LT_WORKER_CONCURRENCY:-6} -n lt-main@%h
+    environment: *app-env
+
+  worker_media:
+    <<: *app
+    command: celery -A config worker -l warning -Q video,ai --concurrency 2 -n lt-media@%h
+    environment: *app-env
+
+  beat:
+    <<: *app
+    # Jadval fayli /tmp da: asosiy beat'ning /app/celerybeat-schedule fayliga tegmaslik uchun
+    command: celery -A config beat -l info -s /tmp/celerybeat-schedule
+    environment: *app-env
+
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8090:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - lt_media:/app/media
+      - lt_static:/app/static
+      - ./frontend/dist:/usr/share/nginx/html
+    depends_on:
+      - web
+
+volumes:
+  lt_postgres:
+  lt_media:
+  lt_static:

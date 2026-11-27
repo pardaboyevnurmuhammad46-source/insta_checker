@@ -1,8 +1,9 @@
 """
 Yuk testi uchun 1000 ta test akkauntni tayyorlaydi (faqat INSTAGRAM_MODE=mock da!).
 
-Ishga tushirish (run_stages.sh o'zi chaqiradi):
-    docker compose exec -T web python manage.py shell < loadtest/prepare_users.py
+Faqat ALOHIDA yuk testi stack'ida ishlaydi (docker-compose.loadtest.yml), asosiy bazaga tegmaydi.
+run_stages.sh o'zi chaqiradi:
+    docker compose -f docker-compose.loadtest.yml exec -T web python manage.py shell < loadtest/prepare_users.py
 
 Nima qiladi:
 1. loadtest1..loadtest1000 userlarni yaratadi/parolini yangilaydi (oddiy user, admin emas).
@@ -10,10 +11,12 @@ Nima qiladi:
    Bu shart: ulanmagan user publish qilsa 400 oladi (oldingi testdagi 612 ta xato sababi).
 3. Avvalgi testlardan qotib qolgan queued/publishing postlarni failed qiladi, aks holda
    o'sha userlar butun test davomida 409 ("jarayonda post bor") oladi.
-4. Default video tayyor (ready) ekanini tekshiradi.
+4. Admin (LOADTEST_ADMIN_USERNAME / _PASSWORD) va haqiqiy 9:16 default videoni (ffmpeg) yaratadi.
 """
 import os
+import subprocess
 from datetime import timedelta
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -22,8 +25,9 @@ from django.utils import timezone
 
 from tracker.models import InstagramUser, Post, Video
 
-if not settings.INSTAGRAM_DRY_RUN:
-    raise SystemExit("XATO: INSTAGRAM_MODE=mock emas. Soxta tokenlar haqiqiy Instagram'ga ketadi. To'xtatildi.")
+if not settings.INSTAGRAM_DRY_RUN or not settings.LOADTEST_ALLOW_MOCK:
+    raise SystemExit("XATO: bu yuk testi stack'i emas (INSTAGRAM_MODE=mock va LOADTEST_ALLOW_MOCK=1 kerak). "
+                     "Asosiy bazaga test akkauntlar yozilmaydi. To'xtatildi.")
 
 N = int(os.getenv('LOADTEST_USERS', '1000'))
 PASSWORD = os.getenv('LOADTEST_PASSWORD', 'loadtest123')
@@ -55,8 +59,25 @@ stale = Post.objects.filter(
     status__in=['queued', 'publishing'],
 ).update(status='failed', error='Oldingi yuk testidan qolgan (prepare_users tozaladi)')
 
-video = Video.objects.filter(is_default=True, is_active=True).first()
-if not video or video.status != 'ready':
-    raise SystemExit("XATO: faol default video yo'q yoki tayyor emas. Admin paneldan default video yuklang.")
+admin_name = os.getenv('LOADTEST_ADMIN_USERNAME', 'admin')
+admin, _ = U.objects.get_or_create(username=admin_name)
+admin.set_password(os.getenv('LOADTEST_ADMIN_PASSWORD', 'admin123'))
+admin.is_staff = admin.is_superuser = True
+admin.save()
+
+video = Video.objects.filter(is_default=True, is_active=True, status='ready').first()
+if not video or not video.file or video.file.size < 1024:
+    # Haqiqiy, Reels talablariga mos video: 1080x1920 (9:16), 5 soniya, ovozli
+    rel = 'videos/loadtest_default.mp4'
+    path = Path(settings.MEDIA_ROOT) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        'ffmpeg', '-y', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', 'testsrc=size=1080x1920:rate=30:duration=5',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=5',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', str(path),
+    ], check=True)
+    Video.objects.filter(is_default=True).update(is_default=False)
+    video = Video.objects.create(title='Yuk testi default video', file=rel, is_default=True, is_active=True, status='ready')
 
 print(f"OK: {len(users)} ta user ulangan, {stale} ta qotgan post tozalandi, default video: #{video.id} ({video.title})")

@@ -1,4 +1,4 @@
-.PHONY: lint loadtest loadtest-quick e2e test build up down restart logs status connect check-ig run-local worker-local beat-local frontend-dev test-local
+.PHONY: lint loadtest loadtest-quick loadtest-up loadtest-down benchmark-stats e2e test build up down restart logs status connect check-ig run-local worker-local beat-local frontend-dev test-local
 
 # --- Kod sifati ---
 lint:
@@ -10,6 +10,15 @@ loadtest:
 
 loadtest-quick:
 	STAGES="20" DURATION=1m loadtest/run_stages.sh
+
+loadtest-up:      # alohida test stack'i (http://localhost:8090), asosiy saytga tegmaydi
+	docker compose -f docker-compose.loadtest.yml build web && docker compose -f docker-compose.loadtest.yml up -d
+
+loadtest-down:    # test stack'ini bazasi bilan birga o'chirish
+	docker compose -f docker-compose.loadtest.yml down -v
+
+benchmark-stats:  # statistika tekshiruvi benchmark'i: 100k post, beat ishlagan holda
+	loadtest/benchmark_stats.sh
 
 # --- Docker boshqaruvi ---
 e2e:

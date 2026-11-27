@@ -10,7 +10,9 @@ cd "$(dirname "$0")/.."
 
 DB_USER=$(grep '^DB_USER=' .env | cut -d= -f2)
 DB_NAME=$(grep '^DB_NAME=' .env | cut -d= -f2)
-q() { docker compose exec -T db psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 "$@"; }
+# Standart: alohida yuk testi stack'ining bazasi (asosiy bazaga tegmaydi)
+COMPOSE="${COMPOSE:-docker compose -f docker-compose.loadtest.yml}"
+q() { $COMPOSE exec -T db psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 "$@"; }
 
 LT_POSTS="tracker_post p
   JOIN tracker_uniquelink l ON l.id = p.link_id

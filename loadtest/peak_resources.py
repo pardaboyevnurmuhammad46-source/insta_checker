@@ -16,4 +16,4 @@ for line in open(sys.argv[1]):
     peak[name] = (max(old_mb, mb), max(old_cpu, cpu))
 
 for name, (mb, cpu) in sorted(peak.items()):
-    print(f"{name.replace('insta_checker-', ''):<16} RAM max {mb:7.0f} MB   CPU max {cpu:6.1f}%")
+    print(f"{name.replace('insta_loadtest-', 'lt-').replace('insta_checker-', ''):<16} RAM max {mb:7.0f} MB   CPU max {cpu:6.1f}%")
