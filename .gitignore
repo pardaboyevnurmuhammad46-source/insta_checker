@@ -16,3 +16,11 @@ loadtest/results/
 static/
 backups/
 loadtest/.cache/
+.env
+.env.*
+!.env.example
+venv/
+vemv/
+media/
+backups/
+loadtest_media/
