@@ -32,7 +32,7 @@ def award_prizes(post: Post) -> list[Prize]:
     if post.status != 'published':
         return []
     # if post.passed is False:
-    #     return []  # eski: AI hali tekshirmagan (yoki xato bergan) videoga ham sovg'a berilardi
+    #     return []
     if settings.PRIZE_REQUIRE_AI_PASS and post.passed is not True:
         from .models import AiConfig
         if AiConfig.get().enabled:
